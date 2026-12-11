@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.Validator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -37,6 +38,9 @@ import vn.tangthu.common.security.JwtService;
 public class SocketDispatcher {
     private static final Logger log = LoggerFactory.getLogger(SocketDispatcher.class);
     private static final Map<Role, Integer> LEVEL = Map.of(Role.USER, 0, Role.CONTENT_ADMIN, 1, Role.SYSTEM_ADMIN, 2);
+
+    record DispatchResult(byte[] response, String reqId, String action, boolean ok, String responseDesc,
+                          double elapsedMs) {}
 
     private record Route(Role minRole, SocketController.Handler handler) {}
 
@@ -71,17 +75,39 @@ public class SocketDispatcher {
 
     /** Xử lý một khung yêu cầu, luôn trả về một khung phản hồi (không ném lỗi ra ngoài). */
     public byte[] handle(byte[] frame) {
+        return dispatch(null, frame).response();
+    }
+
+    DispatchResult dispatch(String peer, byte[] frame) {
+        long startNs = System.nanoTime();
         JsonNode id = null;
+        String reqId = "-";
+        String action = "";
         try {
             JsonNode req;
             try {
                 req = json.readTree(frame);
             } catch (Exception e) {
+                if (peer != null) {
+                    log.info("[NHẬN   ] Client {} | #- | action=- | khung không phải JSON ({})",
+                            peer, formatBytes(frame.length));
+                }
                 throw new ApiException("BAD_FRAME", "Thông điệp không phải JSON hợp lệ.");
             }
-            if (req == null || !req.isObject()) throw new ApiException("BAD_FRAME", "Thông điệp phải là đối tượng JSON.");
+            if (req == null || !req.isObject()) {
+                if (peer != null) {
+                    log.info("[NHẬN   ] Client {} | #- | action=- | khung không phải đối tượng JSON ({})",
+                            peer, formatBytes(frame.length));
+                }
+                throw new ApiException("BAD_FRAME", "Thông điệp phải là đối tượng JSON.");
+            }
             id = req.get("id");
-            String action = req.path("action").asText("");
+            reqId = id == null || id.isNull() ? "-" : id.asText("-");
+            action = req.path("action").asText("");
+            if (peer != null) {
+                log.info("[NHẬN   ] Client {} | #{} | action={} | {}",
+                        peer, reqId, action.isEmpty() ? "-" : action, describeRequest(action, req, frame.length));
+            }
             Route route = routes.get(action);
             if (route == null) throw new ApiException("UNKNOWN_ACTION", "Không có action '" + action + "'.");
             AuthUser me = route.minRole() == null ? null : authorize(req.path("token").asText(null), route.minRole());
@@ -89,17 +115,74 @@ public class SocketDispatcher {
             ObjectNode res = json.createObjectNode();
             res.set("id", id);
             res.put("ok", true);
-            res.set("data", json.valueToTree(result));
-            return json.writeValueAsBytes(res);
+            JsonNode dataNode = json.valueToTree(result);
+            res.set("data", dataNode);
+            byte[] responseBytes = json.writeValueAsBytes(res);
+            double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
+            String respDesc = describeResponse(action, dataNode, responseBytes.length);
+            return new DispatchResult(responseBytes, reqId, action, true, respDesc, elapsedMs);
         } catch (ApiException e) {
-            return error(id, e.getCode(), e.getMessage());
+            return errorResult(id, reqId, action, e.getCode(), e.getMessage(), startNs);
         } catch (DataIntegrityViolationException e) {
             log.warn("Vi phạm ràng buộc dữ liệu: {}", e.getMostSpecificCause().getMessage());
-            return error(id, "CONFLICT", "Dữ liệu xung đột với bản ghi đã có.");
+            return errorResult(id, reqId, action, "CONFLICT", "Dữ liệu xung đột với bản ghi đã có.", startNs);
         } catch (Exception e) {
             log.error("Lỗi xử lý yêu cầu socket", e);
-            return error(id, "INTERNAL_ERROR", "Lỗi máy chủ.");
+            return errorResult(id, reqId, action, "INTERNAL_ERROR", "Lỗi máy chủ.", startNs);
         }
+    }
+
+    private DispatchResult errorResult(JsonNode id, String reqId, String action, String code, String message,
+                                       long startNs) {
+        byte[] responseBytes = error(id, code, message);
+        double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
+        String desc = code + ": " + message + " (" + formatBytes(responseBytes.length) + ")";
+        return new DispatchResult(responseBytes, reqId, action.isEmpty() ? "-" : action, false, desc, elapsedMs);
+    }
+
+    private static String describeRequest(String action, JsonNode req, int frameBytes) {
+        JsonNode data = req.path("data");
+        if ("document.upload".equals(action) || data.has("contentBase64")) {
+            String fileName = data.path("fileName").asText("");
+            return fileName.isEmpty()
+                    ? "gói tệp (khung " + formatBytes(frameBytes) + ")"
+                    : "gói tệp \"" + fileName + "\" (khung " + formatBytes(frameBytes) + ")";
+        }
+        String summary = switch (action) {
+            case "auth.login" -> safeParam("login", data.path("login").asText(""));
+            case "chat.ask" -> safeParam("questionId", data.path("questionId").asText(""));
+            case "topic.questions" -> safeParam("topicId", data.path("topicId").asText(""));
+            case "question.listForEditor" -> safeParam("topicId", data.path("topicId").asText(""));
+            case "conversation.get", "document.get", "document.download", "document.delete", "topic.delete" ->
+                    safeParam("id", data.path("id").asText(""));
+            case "document.list", "user.list" -> safeParam("q", data.path("q").asText(""));
+            default -> "";
+        };
+        return "gói chuỗi (" + formatBytes(frameBytes) + ")" + summary;
+    }
+
+    private static String safeParam(String key, String value) {
+        if (value == null || value.isBlank()) return "";
+        String trimmed = value.length() > 48 ? value.substring(0, 48) + "…" : value;
+        return " [" + key + "=" + trimmed + "]";
+    }
+
+    private static String describeResponse(String action, JsonNode dataNode, int frameBytes) {
+        if ("document.download".equals(action) && dataNode != null && dataNode.isObject()) {
+            String fileName = dataNode.path("fileName").asText("");
+            long size = dataNode.path("size").asLong(-1);
+            if (!fileName.isEmpty() && size >= 0) {
+                return "gói tệp \"" + fileName + "\" (" + formatBytes(size)
+                        + ", khung " + formatBytes(frameBytes) + ")";
+            }
+        }
+        return "gói chuỗi (" + formatBytes(frameBytes) + ")";
+    }
+
+    static String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
     }
 
     private AuthUser authorize(String token, Role minRole) {

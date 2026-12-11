@@ -1,13 +1,17 @@
 package vn.tangthu.client.chat.view;
 
+import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.ui.FlatLineBorder;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -21,6 +25,7 @@ import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import vn.tangthu.client.common.view.Async;
 import vn.tangthu.client.common.view.FileOpener;
+import vn.tangthu.client.common.view.Ui;
 import vn.tangthu.client.content.model.DownloadedFile;
 
 /**
@@ -35,12 +40,12 @@ class SourcePanel extends JPanel {
     private static final String HINT = "hint";
 
     private final JLabel title = new JLabel();
-    private final JButton close = new JButton("✕");
+    private final JButton close = Ui.subtleButton("✕");
     private final JLabel pageInfo = new JLabel();
-    private final JLabel citedBadge = new JLabel("Trang trích dẫn");
-    private final JButton prev = new JButton("◀");
-    private final JButton next = new JButton("▶");
-    private final JButton external = new JButton("Mở bằng ứng dụng khác");
+    private final JLabel citedBadge = Ui.badge("Trang trích dẫn", Ui.WARN_BG, Ui.WARN_FG);
+    private final JButton prev = Ui.subtleButton("◀");
+    private final JButton next = Ui.subtleButton("▶");
+    private final JButton external = Ui.subtleButton("Mở bằng ứng dụng khác");
     private final CardLayout toolbarCards = new CardLayout();
     private final JPanel toolbar = new JPanel(toolbarCards);
     private final CardLayout bodyCards = new CardLayout();
@@ -57,29 +62,37 @@ class SourcePanel extends JPanel {
 
     SourcePanel() {
         super(new BorderLayout(0, 8));
+        setBackground(Ui.SURFACE);
+        putClientProperty(FlatClientProperties.STYLE, "arc: 12; background: #FFFFFF");
+        setBorder(new FlatLineBorder(new Insets(12, 12, 12, 12), Ui.BORDER, 1f, 12));
 
-        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 1f));
+        title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 2f));
+        title.setForeground(Ui.TEXT_PRIMARY);
         close.setToolTipText("Đóng tài liệu");
+        close.putClientProperty(FlatClientProperties.STYLE,
+                "background: #FFFFFF; hoverBackground: #F1F5F9; borderWidth: 0; margin: 2,8,2,8");
+        close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         prev.setToolTipText("Trang trước");
         next.setToolTipText("Trang sau");
-        citedBadge.setOpaque(true);
-        citedBadge.setBackground(new Color(0xFFF4CE));
-        citedBadge.setForeground(new Color(0x7A5B00));
-        citedBadge.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
+        pageInfo.setFont(pageInfo.getFont().deriveFont(Font.BOLD));
+        pageInfo.setForeground(Ui.TEXT_PRIMARY);
 
         JPanel head = new JPanel(new BorderLayout(6, 6));
+        head.setOpaque(false);
         head.add(title, BorderLayout.CENTER);
         head.add(close, BorderLayout.EAST);
 
         // Hai thẻ cùng chiều cao: thanh lật trang khi có tài liệu, dòng chú thích khi chưa có — không xê dịch.
         JPanel nav = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        nav.setOpaque(false);
         nav.add(prev);
         nav.add(pageInfo);
         nav.add(next);
         nav.add(external);
         nav.add(citedBadge);                         // đặt cuối: ẩn/hiện không đẩy các nút khác
-        JLabel hint = new JLabel("Tài liệu dẫn chứng cho câu trả lời sẽ hiện ở đây.");
-        hint.setForeground(Color.GRAY);
+
+        JLabel hint = Ui.mutedLabel("Tài liệu dẫn chứng cho câu trả lời sẽ hiện ở đây.");
+        toolbar.setOpaque(false);
         toolbar.add(nav, NAV);
         toolbar.add(hint, HINT);
         head.add(toolbar, BorderLayout.SOUTH);
@@ -87,14 +100,14 @@ class SourcePanel extends JPanel {
 
         JLabel empty = new JLabel("<html><div style='text-align:center'>Bấm vào dòng <b>Nguồn: …</b> dưới một câu "
                 + "trả lời<br>để xem tài liệu gốc, mở đúng trang được trích dẫn.</div></html>", SwingConstants.CENTER);
-        empty.setForeground(new Color(0x6B7785));
+        empty.setForeground(Ui.TEXT_MUTED);
         empty.setOpaque(true);
-        empty.setBackground(new Color(0xF7F9FB));
+        empty.setBackground(new Color(0xF8FAFC));
         scroll.getVerticalScrollBar().setUnitIncrement(24);
         scroll.setBorder(null);
         body.add(empty, EMPTY);
         body.add(scroll, PAGE);
-        body.setBorder(BorderFactory.createLineBorder(new Color(0xC9D3DF)));
+        body.setBorder(BorderFactory.createLineBorder(Ui.BORDER));
         add(body, BorderLayout.CENTER);
 
         prev.addActionListener(e -> showPage(page - 1));
@@ -202,7 +215,7 @@ class SourcePanel extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
                 g2.drawImage(image, 0, 0, getWidth(), getPreferredSize().height, null);
             } else {
-                g2.setColor(Color.GRAY);
+                g2.setColor(Ui.TEXT_MUTED);
                 int tw = g2.getFontMetrics().stringWidth(message);
                 g2.drawString(message, Math.max(8, (getWidth() - tw) / 2), 40);
             }

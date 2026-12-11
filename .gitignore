@@ -32,3 +32,4 @@ backup/
 
 # Bản dựng báo cáo và ảnh kiểm tra nội bộ
 docs/.report-work/
+/CLAUDE.md

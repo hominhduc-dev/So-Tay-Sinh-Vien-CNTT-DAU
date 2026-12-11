@@ -1,10 +1,13 @@
 package vn.tangthu.client.content.view;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -14,76 +17,117 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
 import vn.tangthu.client.common.net.PageResult;
 import vn.tangthu.client.common.view.Async;
 import vn.tangthu.client.common.view.FileOpener;
+import vn.tangthu.client.common.view.Refreshable;
 import vn.tangthu.client.common.view.Ui;
 import vn.tangthu.client.content.controller.DocumentController;
 import vn.tangthu.client.content.model.Document;
 
 /** Kho tài liệu. Sinh viên: tìm và mở. Giáo vụ: thêm tải lên (UC10), đổi tên (UC11), gỡ (UC12). */
-public class DocumentsPanel extends JPanel {
+public class DocumentsPanel extends JPanel implements Refreshable {
     private static final int SIZE = 20;
     private final DocumentController documents;
     private final DocumentTable model = new DocumentTable();
     private final JTable table = new JTable(model);
-    private final JTextField search = new JTextField(24);
-    private final JLabel pageLabel = new JLabel();
+    private final JTextField search = Ui.placeholder(new JTextField(24), "Tìm theo tiêu đề tài liệu…");
+    private final JLabel pageLabel = Ui.mutedLabel("");
+    private final JButton open = Ui.subtleButton("Mở tài liệu");
+    private final JButton rename = Ui.subtleButton("Đổi tên…");
+    private final JButton remove = Ui.dangerButton("Gỡ");
+    private final JButton prev = Ui.subtleButton("‹ Trước");
+    private final JButton next = Ui.subtleButton("Sau ›");
+    private final boolean canEdit;
     private int page;
-    private int totalPages;
+    private int totalPages = 1;
 
     public DocumentsPanel(DocumentController documents, boolean canEdit) {
-        super(new BorderLayout(0, 8));
+        super(new BorderLayout(0, 12));
         this.documents = documents;
-        Ui.pad(this, 10);
+        this.canEdit = canEdit;
+        setBackground(Ui.BG_APP);
+        Ui.pad(this, 12);
 
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        bar.add(new JLabel("Tìm theo tiêu đề"));
-        bar.add(search);
-        JButton find = new JButton("Tìm");
-        bar.add(find);
-        JButton open = new JButton("Mở tài liệu");
-        bar.add(open);
-        find.addActionListener(e -> load(0));
-        search.addActionListener(e -> load(0));
-        open.addActionListener(e -> openSelected());
+        JPanel card = Ui.card(new BorderLayout(0, 10), 14);
+
+        JPanel bar = new JPanel(new BorderLayout(12, 0));
+        bar.setOpaque(false);
+
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+        search.setPreferredSize(new Dimension(280, 32));
+        JButton find = Ui.subtleButton("Tìm");
+        left.add(search);
+        left.add(find);
+        bar.add(left, BorderLayout.WEST);
+
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        right.add(open);
         if (canEdit) {
-            JButton upload = new JButton("Tải lên…");
-            JButton rename = new JButton("Đổi tên…");
-            JButton remove = new JButton("Gỡ");
+            JButton upload = Ui.primaryButton("Tải lên…");
             upload.addActionListener(e -> upload());
             rename.addActionListener(e -> rename());
             remove.addActionListener(e -> remove());
-            bar.add(upload);
-            bar.add(rename);
-            bar.add(remove);
+            right.add(upload);
+            right.add(rename);
+            right.add(remove);
         }
-        add(bar, BorderLayout.NORTH);
+        bar.add(right, BorderLayout.EAST);
+        card.add(bar, BorderLayout.NORTH);
+
+        find.addActionListener(e -> load(0));
+        search.addActionListener(e -> load(0));
+        open.addActionListener(e -> openSelected());
 
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setRowHeight(26);
+        Ui.styleTable(table);
         table.getColumnModel().getColumn(0).setPreferredWidth(420);
+        table.getColumnModel().getColumn(1).setPreferredWidth(80);
+        table.getColumnModel().getColumn(2).setPreferredWidth(90);
+        table.getColumnModel().getColumn(3).setPreferredWidth(180);
+        table.getColumnModel().getColumn(4).setPreferredWidth(150);
+
+        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
+        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+        table.getColumnModel().getColumn(1).setCellRenderer(centerRenderer);
+        table.getColumnModel().getColumn(2).setCellRenderer(centerRenderer);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) updateButtons();
+        });
         table.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent e) {
                 if (e.getClickCount() == 2) openSelected();
             }
         });
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xE2E8F0)));
+        card.add(scroll, BorderLayout.CENTER);
 
-        JPanel paging = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton prev = new JButton("‹ Trước");
-        JButton next = new JButton("Sau ›");
+        JPanel paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        paging.setOpaque(false);
         prev.addActionListener(e -> { if (page > 0) load(page - 1); });
         next.addActionListener(e -> { if (page + 1 < totalPages) load(page + 1); });
         paging.add(prev);
         paging.add(pageLabel);
         paging.add(next);
-        add(paging, BorderLayout.SOUTH);
+        card.add(paging, BorderLayout.SOUTH);
 
+        add(card, BorderLayout.CENTER);
+        updateButtons();
         load(0);
+    }
+
+    @Override
+    public void refreshOnShow() {
+        load(page);
     }
 
     private void load(int p) {
@@ -93,7 +137,19 @@ public class DocumentsPanel extends JPanel {
             totalPages = Math.max(1, r.totalPages());
             model.set(r.items());
             pageLabel.setText("Trang " + (page + 1) + " / " + totalPages + " · " + r.total() + " tài liệu");
+            updateButtons();
         });
+    }
+
+    private void updateButtons() {
+        boolean hasRow = table.getSelectedRow() >= 0;
+        open.setEnabled(hasRow);
+        if (canEdit) {
+            rename.setEnabled(hasRow);
+            remove.setEnabled(hasRow);
+        }
+        prev.setEnabled(page > 0);
+        next.setEnabled(page + 1 < totalPages);
     }
 
     private Document selected() {
