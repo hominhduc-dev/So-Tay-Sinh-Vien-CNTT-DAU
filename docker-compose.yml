@@ -25,6 +25,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Đặt JWT_SECRET (≥ 32 ký tự) trong .env}
       FLYWAY_LOCATIONS: ${FLYWAY_LOCATIONS:-classpath:db/migration,classpath:db/demo}
+      # Container chỉ thấy IP nội bộ Docker (172.x); hai biến này để banner in đúng địa chỉ client dùng
+      SERVER_PUBLIC_HOST: ${SERVER_PUBLIC_HOST:-}
+      SERVER_PUBLIC_PORT: ${SOCKET_PORT:-9090}
     volumes:
       - storage:/data/storage
     ports:

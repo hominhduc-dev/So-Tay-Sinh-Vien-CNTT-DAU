@@ -61,6 +61,8 @@ mvn spring-boot:run       # log: "Máy chủ TCP socket lắng nghe ở cổng 9
 | `JWT_SECRET` | — (bắt buộc) | Khóa ký token, ≥ 32 ký tự |
 | `JWT_TTL` | `PT8H` | Thời hạn token |
 | `SOCKET_PORT` | `9090` | Cổng TCP lắng nghe |
+| `SERVER_PUBLIC_HOST` | — | IP LAN của máy chủ, chỉ để in trong banner khởi động (cần khi chạy trong Docker) |
+| `SERVER_PUBLIC_PORT` | cổng đang nghe | Cổng phía máy chủ in trong banner; docker-compose đặt bằng `SOCKET_PORT` |
 | `SOCKET_THREADS` | `64` | Số client phục vụ đồng thời |
 | `SOCKET_IDLE_TIMEOUT` | `PT30M` | Đóng kết nối im lặng quá lâu |
 | `STORAGE_DIR` | `./storage` | Thư mục lưu tệp tài liệu |

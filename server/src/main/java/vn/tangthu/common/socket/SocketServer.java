@@ -9,6 +9,8 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,10 +74,21 @@ public class SocketServer implements SmartLifecycle {
      * nhận được kết nối. Máy cài Docker, Hyper-V, VMware hay WSL thường có thêm vài card ảo với
      * IP riêng mà máy khác trong phòng không tới được, nên địa chỉ thật sự nên dùng được đánh dấu
      * và đưa lên đầu.
+     *
+     * <p>Khi chạy trong container, tiến trình chỉ thấy card ảo của container (ví dụ
+     * {@code 172.18.0.3}): máy khác trong LAN không tới được địa chỉ đó, mà phải nối vào IP LAN
+     * của máy chủ, nơi Docker chuyển tiếp cổng vào container. Container không tự biết IP này, nên
+     * banner nói rõ điều đó, trừ khi {@code SERVER_PUBLIC_HOST} được đặt sẵn. Cổng phía máy chủ
+     * lấy từ {@code SERVER_PUBLIC_PORT} (docker-compose truyền {@code SOCKET_PORT} vào đây), vì nó
+     * có thể khác cổng 9090 bên trong container.
      */
     private void logServingAddresses() {
-        InetAddress primary = routableAddress();
-        List<String> lan = new ArrayList<>();
+        String publicHost = env("SERVER_PUBLIC_HOST");
+        int publicPort = parsePort(env("SERVER_PUBLIC_PORT"), getPort());
+        boolean inContainer = runningInContainer();
+        InetAddress primary = (publicHost == null && !inContainer) ? routableAddress() : null;
+
+        List<String> rows = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) {
@@ -89,9 +102,9 @@ public class SocketServer implements SmartLifecycle {
                     String row = "%-15s : %-5d  (%s)%s".formatted(addr.getHostAddress(), getPort(),
                             ni.getDisplayName(), isPrimary ? "   <-- dùng địa chỉ này" : "");
                     if (isPrimary) {
-                        lan.add(0, row);
+                        rows.add(0, row);
                     } else {
-                        lan.add(row);
+                        rows.add(row);
                     }
                 }
             }
@@ -100,24 +113,74 @@ public class SocketServer implements SmartLifecycle {
         }
 
         String line = "=".repeat(72);
+        String indent = "                   ";
         StringBuilder b = new StringBuilder("\n").append(line).append('\n');
-        b.append("  MÁY CHỦ TCP SOCKET ĐANG PHỤC VỤ\n").append(line).append('\n');
-        if (lan.isEmpty()) {
-            b.append("  Địa chỉ LAN    : không tìm thấy giao diện mạng đang bật\n");
+        b.append("  MÁY CHỦ TCP SOCKET ĐANG PHỤC VỤ").append(inContainer ? " (trong Docker)" : "")
+         .append('\n').append(line).append('\n');
+
+        if (publicHost != null) {
+            b.append("  Địa chỉ LAN    : %-15s : %-5d  (SERVER_PUBLIC_HOST)   <-- dùng địa chỉ này\n"
+                    .formatted(publicHost, publicPort));
+        } else if (inContainer) {
+            b.append("  Địa chỉ LAN    : IP LAN của máy chủ : %d   <-- chạy ipconfig trên máy chủ để xem\n"
+                    .formatted(publicPort));
+        }
+
+        if (inContainer) {
+            for (int i = 0; i < rows.size(); i++) {
+                b.append(i == 0 ? "  IP container   : " : indent).append(rows.get(i)).append('\n');
+            }
+            b.append(indent).append("chỉ dùng trong mạng Docker, máy khác KHÔNG nối được\n");
+        } else if (rows.isEmpty()) {
+            if (publicHost == null) {
+                b.append("  Địa chỉ LAN    : không tìm thấy giao diện mạng đang bật\n");
+            }
         } else {
-            for (int i = 0; i < lan.size(); i++) {
-                b.append(i == 0 ? "  Địa chỉ LAN    : " : "                   ").append(lan.get(i)).append('\n');
+            String label = publicHost == null ? "  Địa chỉ LAN    : " : "  Card mạng khác : ";
+            for (int i = 0; i < rows.size(); i++) {
+                b.append(i == 0 ? label : indent).append(rows.get(i)).append('\n');
             }
         }
-        b.append("  Trên máy này   : %-15s : %d\n".formatted("127.0.0.1", getPort()));
+
+        b.append("  Trên máy này   : %-15s : %d\n".formatted("127.0.0.1", publicPort));
         b.append("  Luồng phục vụ  : ").append(cfg.threads()).append('\n');
         b.append("  Khung tối đa   : ").append(cfg.maxFrameMb()).append(" MB\n");
-        if (primary != null) {
+
+        String clientHost = publicHost != null ? publicHost
+                : primary != null ? primary.getHostAddress()
+                : inContainer ? "<IP-LAN-máy-chủ>" : null;
+        if (clientHost != null) {
             b.append("  Client kết nối : java -jar tangthu-client.jar ")
-             .append(primary.getHostAddress()).append(' ').append(getPort()).append('\n');
+             .append(clientHost).append(' ').append(publicPort).append('\n');
+        }
+        if (inContainer && publicHost == null) {
+            b.append("  Gợi ý          : khởi động bằng scripts\\chay-server.ps1 để tự điền IP LAN vào đây\n");
         }
         b.append(line);
         log.info(b.toString());
+    }
+
+    /** Biến môi trường đã bỏ khoảng trắng; {@code null} nếu không đặt hoặc rỗng. */
+    private static String env(String name) {
+        String v = System.getenv(name);
+        return v == null || v.isBlank() ? null : v.strip();
+    }
+
+    private static int parsePort(String value, int fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int p = Integer.parseInt(value);
+            return p > 0 && p <= 65535 ? p : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    /** Docker tạo {@code /.dockerenv}, Podman tạo {@code /run/.containerenv} trong mọi container. */
+    private static boolean runningInContainer() {
+        return Files.exists(Path.of("/.dockerenv")) || Files.exists(Path.of("/run/.containerenv"));
     }
 
     /**

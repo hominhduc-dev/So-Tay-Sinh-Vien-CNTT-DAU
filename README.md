@@ -97,6 +97,7 @@ openssl rand -base64 48    # JWT_SECRET — bắt buộc ≥ 32 ký tự
 | `SOCKET_PORT` | cổng TCP mở ra LAN cho client, mặc định `9090` |
 | `FLYWAY_LOCATIONS` | giữ `,classpath:db/demo` để có sẵn tài khoản và câu hỏi demo |
 | `DB_HOST_PORT` | *(tuỳ chọn)* cổng Postgres phía máy chủ, mặc định `5432`; đặt `5433` nếu máy đã cài sẵn PostgreSQL |
+| `SERVER_PUBLIC_HOST` | *(tuỳ chọn)* IP LAN của máy chủ, chỉ để banner khởi động in sẵn địa chỉ cho client, vì server trong Docker chỉ thấy IP nội bộ `172.x`. Để trống: `scripts/chay-server.ps1` tự tra và điền |
 
 > `DB_PASSWORD` chỉ có tác dụng ở **lần khởi tạo CSDL đầu tiên**. Đổi nó khi volume `pgdata` đã tồn tại
 > thì Postgres vẫn giữ mật khẩu cũ và server báo lỗi xác thực — xem bảng cuối trang.
@@ -117,6 +118,15 @@ java -jar target/tangthu-client.jar 192.168.1.10 9090   # nối máy chủ khác
 ```
 
 Client **luôn** chạy trên máy người dùng, không nằm trong Docker — nó là ứng dụng desktop.
+
+Server trong container chỉ thấy IP nội bộ Docker (`172.x`), máy khác không nối vào đó được. Để banner
+khởi động in luôn IP LAN thật của máy chủ, khởi động bằng script thay cho `docker compose up`: script tự
+tra IP trên máy chủ (như `ipconfig`), truyền vào container rồi mở log.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\chay-server.ps1      # Windows
+sh scripts/chay-server.sh                                             # Linux / macOS
+```
 
 ### Cách 2 — IntelliJ IDEA (có debug)
 
@@ -187,6 +197,7 @@ Dữ liệu demo tự khởi tạo khi chạy server với cấu hình mặc đ�
 | `FATAL: invalid value for parameter "TimeZone": "Asia/Saigon"` | JVM trên Windows gửi timezone mặc định làm tham số kết nối, tzdata của ảnh `postgres:16` không có alias đó. Chạy trong Docker không gặp vì container dùng UTC | thêm `-Duser.timezone=UTC` vào VM options. Đặt `hibernate.jdbc.time_zone` **không** chữa được, lỗi xảy ra trước khi Hibernate khởi động |
 | `FATAL: password authentication failed for user "tangthu"` | đổi `DB_PASSWORD` sau khi volume `pgdata` đã được khởi tạo; biến đó chỉ dùng ở lần `initdb` đầu tiên | `docker compose exec db psql -U tangthu -d tangthu -c "ALTER USER tangthu PASSWORD 'mật-khẩu-mới';"` — hoặc `docker compose down -v` nếu chấp nhận xoá sạch dữ liệu |
 | `Address already in use: bind` (cổng 9090) | đã có một server chạy, thường là container `server` hoặc tiến trình trong IDE | `docker compose stop server`, hoặc dừng tiến trình đang giữ cổng |
+| Client báo không kết nối được tới `172.x.x.x` (IP lấy từ log của server chạy bằng Docker) | đó là IP của container trong mạng Docker, máy khác không tới được; Docker mở cổng 9090 trên IP LAN của máy chủ | nhập IP LAN của máy chủ (`ipconfig` trên máy chủ, thường là `192.168.x.x`); khởi động bằng `scripts\chay-server.ps1` để banner in sẵn IP này |
 | Docker không khởi động được dịch vụ `db`, cổng 5432 bận | máy đã cài sẵn PostgreSQL | đặt `DB_HOST_PORT=5433` trong `.env` |
 | IntelliJ: main class bị gạch đỏ, bấm Run không có gì xảy ra | ô `-cp` của run config trỏ sai module (IntelliJ tự chọn module khác khi tên module trong config chưa tồn tại) | mở `Edit Configurations`, chọn lại đúng `tangthu-client` / `tangthu-server` |
 | IntelliJ chỉ thấy một module, hoặc module trỏ vào thư mục không tồn tại | cache mô hình dự án cũ còn sót sau khi đổi cấu trúc thư mục | đóng IDE, xoá `%LOCALAPPDATA%\JetBrains\<phiên bản>\projects\<tên-dự-án>.<hash>\`, mở lại |
