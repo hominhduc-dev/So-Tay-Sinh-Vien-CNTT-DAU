@@ -143,6 +143,7 @@ public class SocketServer implements SmartLifecycle {
         }
 
         b.append("  Trên máy này   : %-15s : %d\n".formatted("127.0.0.1", publicPort));
+        b.append("  Giao thức      : TCP Socket (khung 4 byte độ dài + chuỗi JSON / tệp base64)\n");
         b.append("  Luồng phục vụ  : ").append(cfg.threads()).append('\n');
         b.append("  Khung tối đa   : ").append(cfg.maxFrameMb()).append(" MB\n");
 

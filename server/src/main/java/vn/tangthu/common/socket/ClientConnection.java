@@ -6,7 +6,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,8 +32,9 @@ class ClientConnection implements Runnable {
 
     @Override
     public void run() {
-        String peer = socket.getRemoteSocketAddress().toString();
-        log.info("Kết nối mới từ {}", peer);
+        String peer = formatAddress(socket.getRemoteSocketAddress());
+        String local = formatAddress(socket.getLocalSocketAddress());
+        log.info("[KẾT NỐI] Client {} -> Socket phục vụ {}", peer, local);
         int served = 0;
         try (socket;
              var in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
@@ -39,19 +42,29 @@ class ClientConnection implements Runnable {
             try {
                 byte[] frame;
                 while ((frame = FrameCodec.read(in, maxFrameBytes)) != null) {
-                    FrameCodec.write(out, dispatcher.handle(frame));
+                    SocketDispatcher.DispatchResult result = dispatcher.dispatch(peer, frame);
+                    FrameCodec.write(out, result.response());
+                    log.info("[TRẢ KQ ] Client {} | #{} | action={} | ok={} | {} | {} ms",
+                            peer, result.reqId(), result.action(), result.ok(), result.responseDesc(),
+                            String.format(Locale.US, "%.1f", result.elapsedMs()));
                     served++;
                 }
             } catch (FrameCodec.FrameTooLargeException e) {
-                log.warn("{} vi phạm giao thức: {} — đóng kết nối", peer, e.getMessage());
+                log.warn("[VI PHẠM] Client {} | {} — đóng kết nối", peer, e.getMessage());
                 FrameCodec.write(out, dispatcher.error(null, "FRAME_TOO_LARGE", "Thông điệp vượt quá giới hạn."));
             }
         } catch (SocketTimeoutException e) {
-            log.info("{} im lặng quá lâu — đóng kết nối", peer);
+            log.info("[HẾT CHỜ] Client {} im lặng quá lâu — đóng kết nối", peer);
         } catch (IOException e) {
-            log.info("{} ngắt kết nối: {}", peer, e.getMessage());
+            log.info("[NGẮT KN] Client {} ngắt kết nối đột ngột: {}", peer, e.getMessage());
         } finally {
-            log.info("Đóng kết nối {} sau {} yêu cầu", peer, served);
+            log.info("[NGẮT KN] Client {} — đã phục vụ {} yêu cầu", peer, served);
         }
+    }
+
+    private static String formatAddress(SocketAddress addr) {
+        if (addr == null) return "-";
+        String s = addr.toString();
+        return s.startsWith("/") ? s.substring(1) : s;
     }
 }
