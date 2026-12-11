@@ -1,8 +1,8 @@
 package vn.tangthu.client;
 
-import com.formdev.flatlaf.FlatLightLaf;
 import javax.swing.SwingUtilities;
 import vn.tangthu.client.common.view.MainFrame;
+import vn.tangthu.client.common.view.Ui;
 
 /**
  * Điểm khởi động client desktop.
@@ -19,7 +19,7 @@ public final class App {
     public static void main(String[] args) {
         String host = args.length > 0 ? args[0] : env("TANGTHU_HOST", "localhost");
         int port = Integer.parseInt(args.length > 1 ? args[1] : env("TANGTHU_PORT", "9090"));
-        FlatLightLaf.setup();
+        Ui.installTheme();
         SwingUtilities.invokeLater(() -> new MainFrame(host, port).setVisible(true));
     }
 

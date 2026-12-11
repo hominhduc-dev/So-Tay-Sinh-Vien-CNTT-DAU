@@ -2,6 +2,7 @@ package vn.tangthu.client.common.view;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -43,7 +44,8 @@ public class MainFrame extends JFrame {
         loginPanel = new LoginPanel(host, port, this::showMain);
         root.add(loginPanel, "login");
         setContentPane(root);
-        setSize(1240, 780);
+        setSize(1280, 800);
+        setMinimumSize(new Dimension(1024, 660));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         Async.setOnSessionExpired(this::logout);
@@ -64,6 +66,7 @@ public class MainFrame extends JFrame {
         DocumentController documents = new DocumentController(c);
 
         JTabbedPane tabs = new JTabbedPane();
+        tabs.setBackground(Ui.SURFACE);
         tabs.addTab("Hỏi đáp", new ChatPanel(new ChatController(c), topics, documents));
         tabs.addTab("Tài liệu", new DocumentsPanel(documents, u.role().atLeast(Role.CONTENT_ADMIN)));
         if (u.role().atLeast(Role.CONTENT_ADMIN)) {
@@ -74,25 +77,50 @@ public class MainFrame extends JFrame {
             tabs.addTab("Tài khoản", new UsersPanel(admin));
             tabs.addTab("Hệ thống", new HealthPanel(admin, c.address()));
         }
+        // Gắn listener sau khi thêm hết tab để không tải trùng lúc khởi tạo.
+        tabs.addChangeListener(e -> {
+            if (tabs.getSelectedComponent() instanceof Refreshable r) {
+                r.refreshOnShow();
+            }
+        });
 
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-        header.add(Ui.title("Sổ Tay Sinh Viên CNTT"), BorderLayout.WEST);
+        JPanel header = new JPanel(new BorderLayout(16, 0));
+        header.setBackground(Ui.SURFACE);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.BORDER),
+                BorderFactory.createEmptyBorder(10, 16, 10, 16)));
+
+        JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        brand.setOpaque(false);
+        JLabel appTitle = Ui.title("Sổ Tay Sinh Viên CNTT");
+        appTitle.setForeground(Ui.PRIMARY);
+        brand.add(appTitle);
+        JLabel conn = new JLabel("<html><font color='#137333'>●</font> <font color='#64748B'>"
+                + Ui.esc(c.address()) + "</font></html>");
+        conn.setToolTipText("Đang kết nối TCP socket tới " + c.address());
+        brand.add(conn);
+        header.add(brand, BorderLayout.WEST);
+
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        right.add(new JLabel("<html><b>" + Ui.esc(u.fullName()) + "</b> · " + u.role() + " · " + Ui.esc(u.code())
-                + " &nbsp; <font color='#888'>máy chủ " + c.address() + "</font></html>"));
-        JButton me = new JButton("Thông tin cá nhân");
+        right.setOpaque(false);
+        right.add(new JLabel("<html><b>" + Ui.esc(u.fullName()) + "</b> <font color='#64748B'>· "
+                + Ui.esc(u.code()) + "</font></html>"));
+        right.add(Ui.badge(u.role().toString(), Ui.PRIMARY_SOFT, Ui.PRIMARY));
+
+        JButton me = Ui.subtleButton("Hồ sơ");
+        me.setToolTipText("Thông tin cá nhân");
         me.addActionListener(e -> ProfileDialog.show(this, auth));
-        right.add(me);
-        JButton pw = new JButton("Đổi mật khẩu");
-        JButton out = new JButton("Đăng xuất");
+        JButton pw = Ui.subtleButton("Đổi mật khẩu");
         pw.addActionListener(e -> ChangePasswordDialog.show(this, auth));
+        JButton out = Ui.dangerButton("Đăng xuất");
         out.addActionListener(e -> logout());
+        right.add(me);
         right.add(pw);
         right.add(out);
         header.add(right, BorderLayout.EAST);
 
         mainPanel = new JPanel(new BorderLayout());
+        mainPanel.setBackground(Ui.BG_APP);
         mainPanel.add(header, BorderLayout.NORTH);
         mainPanel.add(tabs, BorderLayout.CENTER);
         root.add(mainPanel, "main");

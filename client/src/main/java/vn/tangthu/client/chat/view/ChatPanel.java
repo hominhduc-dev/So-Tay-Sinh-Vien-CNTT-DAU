@@ -1,13 +1,16 @@
 package vn.tangthu.client.chat.view;
 
+import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.util.List;
 import java.util.UUID;
 import javax.swing.BorderFactory;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -16,6 +19,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.event.HyperlinkEvent;
@@ -25,7 +29,9 @@ import vn.tangthu.client.chat.model.ConversationSummary;
 import vn.tangthu.client.chat.model.Message;
 import vn.tangthu.client.common.view.Async;
 import vn.tangthu.client.common.view.FileOpener;
+import vn.tangthu.client.common.view.Refreshable;
 import vn.tangthu.client.common.view.Ui;
+import vn.tangthu.client.common.view.WrapLayout;
 import vn.tangthu.client.content.controller.DocumentController;
 import vn.tangthu.client.content.controller.TopicController;
 import vn.tangthu.client.content.model.DownloadedFile;
@@ -36,39 +42,55 @@ import vn.tangthu.client.content.model.Topic;
  * M2 · Hỏi đáp — bố cục ba cột cố định, mở/đóng tài liệu không làm xê dịch:
  * <ul>
  *   <li>Trái: lịch sử hội thoại (UC06).</li>
- *   <li>Giữa: các lượt hỏi – đáp; bên dưới là chọn chủ đề, rồi hàng nút câu hỏi cuộn ngang (UC05).</li>
+ *   <li>Giữa: các lượt hỏi – đáp; bên dưới là chọn chủ đề, rồi các nút câu hỏi tự xuống dòng (UC05).</li>
  *   <li>Phải: cột nguồn — bấm vào nguồn để tải tệp gốc qua socket, PDF hiện đúng trang trích dẫn (UC08).</li>
  * </ul>
  */
-public class ChatPanel extends JPanel {
+public class ChatPanel extends JPanel implements Refreshable {
+    private static final String STYLE_QUESTION_CHIP =
+            "arc: 16; background: #FFFFFF; foreground: #0F172A; hoverBackground: #EBF2F8; "
+                    + "pressedBackground: #DCE8F4; borderColor: #C8D6E5; borderWidth: 1; margin: 5,12,5,12";
+
     private final ChatController chat;
     private final TopicController topics;
     private final DocumentController documents;
 
     private final DefaultListModel<ConversationSummary> history = new DefaultListModel<>();
-    private final JList<ConversationSummary> historyList = new JList<>(history);
+    private final JList<ConversationSummary> historyList = new JList<>(history) {
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+    };
     private final JEditorPane transcript = new JEditorPane("text/html", "");
-    private final JLabel heading = new JLabel();
+    private final JLabel heading = Ui.sectionTitle("Hội thoại mới");
     private final JComboBox<Topic> topicBox = new JComboBox<>();
-    private final JPanel questionButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final JLabel questionCountLabel = Ui.mutedLabel("");
+    private final JPanel questionButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 8));
     private final JScrollPane questionScroll = new JScrollPane(questionButtons,
-            JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+            JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
     private final SourcePanel source = new SourcePanel();
     private final StringBuilder html = new StringBuilder();
     private UUID conversationId;
     private boolean loadingHistory;
+    private boolean loadingTopics;
 
     public ChatPanel(ChatController chat, TopicController topics, DocumentController documents) {
-        super(new BorderLayout(10, 10));
+        super(new BorderLayout(12, 12));
         this.chat = chat;
         this.topics = topics;
         this.documents = documents;
-        Ui.pad(this, 10);
+        setBackground(Ui.BG_APP);
+        Ui.pad(this, 12);
 
         add(buildHistory(), BorderLayout.WEST);
-        JPanel conversation = buildTranscript();
-        conversation.add(buildQuestions(), BorderLayout.SOUTH);
-        add(conversation, BorderLayout.CENTER);
+
+        JPanel center = new JPanel(new BorderLayout(0, 12));
+        center.setOpaque(false);
+        center.add(buildTranscript(), BorderLayout.CENTER);
+        center.add(buildQuestions(), BorderLayout.SOUTH);
+        add(center, BorderLayout.CENTER);
+
         add(source, BorderLayout.EAST);
 
         newConversation();
@@ -76,29 +98,31 @@ public class ChatPanel extends JPanel {
         reloadHistory();
     }
 
+    @Override
+    public void refreshOnShow() {
+        reloadTopics();
+        reloadHistory();
+    }
+
     // ---------- trái: lịch sử ----------
     private JPanel buildHistory() {
-        JPanel p = new JPanel(new BorderLayout(0, 8));
-        p.setPreferredSize(new Dimension(230, 0));
-        JButton fresh = new JButton("+ Hội thoại mới");
+        JPanel card = Ui.card(new BorderLayout(0, 10), 12);
+        card.setPreferredSize(new Dimension(248, 0));
+
+        JPanel top = new JPanel(new BorderLayout(0, 8));
+        top.setOpaque(false);
+        top.add(Ui.sectionTitle("Lịch sử hỏi đáp"), BorderLayout.NORTH);
+        JButton fresh = Ui.primaryButton("+ Hội thoại mới");
         fresh.addActionListener(e -> {
             historyList.clearSelection();
             newConversation();
         });
-        p.add(fresh, BorderLayout.NORTH);
+        top.add(fresh, BorderLayout.SOUTH);
+        card.add(top, BorderLayout.NORTH);
+
         historyList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        historyList.setCellRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                          boolean selected, boolean focus) {
-                ConversationSummary c = (ConversationSummary) value;
-                String text = "<html><b>" + Ui.esc(c.title()) + "</b><br><small>" + Ui.date(c.createdAt())
-                        + " · " + c.messageCount() + " câu</small></html>";
-                JLabel l = (JLabel) super.getListCellRendererComponent(list, text, index, selected, focus);
-                l.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-                return l;
-            }
-        });
+        historyList.setBackground(Ui.SURFACE);
+        historyList.setCellRenderer(new HistoryRenderer());
         historyList.addListSelectionListener(e -> {
             if (e.getValueIsAdjusting() || loadingHistory) return;
             ConversationSummary c = historyList.getSelectedValue();
@@ -106,17 +130,25 @@ public class ChatPanel extends JPanel {
         });
         JScrollPane s = new JScrollPane(historyList, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        s.setBorder(BorderFactory.createTitledBorder("Lịch sử hỏi đáp"));
-        p.add(s, BorderLayout.CENTER);
-        return p;
+        s.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)));
+        card.add(s, BorderLayout.CENTER);
+        return card;
     }
 
     // ---------- giữa: hội thoại ----------
     private JPanel buildTranscript() {
-        JPanel p = new JPanel(new BorderLayout(0, 8));
-        heading.setFont(heading.getFont().deriveFont(java.awt.Font.BOLD, heading.getFont().getSize2D() + 3f));
-        p.add(heading, BorderLayout.NORTH);
+        JPanel card = Ui.card(new BorderLayout(0, 8), 12);
+
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        top.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0xEEF2F6)),
+                BorderFactory.createEmptyBorder(0, 0, 8, 0)));
+        top.add(heading, BorderLayout.CENTER);
+        card.add(top, BorderLayout.NORTH);
+
         transcript.setEditable(false);
+        transcript.setBackground(Ui.SURFACE);
         transcript.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         transcript.addHyperlinkListener(e -> {
             if (e.getEventType() != HyperlinkEvent.EventType.ACTIVATED) return;
@@ -125,65 +157,101 @@ public class ChatPanel extends JPanel {
                 openSource(UUID.fromString(parts[1]), Integer.parseInt(parts[2]));
             }
         });
-        p.add(new JScrollPane(transcript), BorderLayout.CENTER);
-        return p;
+        JScrollPane scroll = new JScrollPane(transcript);
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setUnitIncrement(20);
+        card.add(scroll, BorderLayout.CENTER);
+        return card;
     }
 
-    // ---------- dưới khung chat: chủ đề ở trên, hàng nút câu hỏi cuộn ngang ở dưới ----------
+    // ---------- dưới khung chat: chủ đề ở trên, các nút câu hỏi bọc dòng ở dưới ----------
     private JPanel buildQuestions() {
-        JPanel p = new JPanel(new BorderLayout(0, 8));
-        p.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createTitledBorder("Bấm vào câu hỏi"),
-                BorderFactory.createEmptyBorder(2, 6, 4, 6)));
+        JPanel card = Ui.card(new BorderLayout(0, 8), 12);
 
         JPanel topicRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        topicRow.add(new JLabel("Chủ đề"));
-        topicBox.setPreferredSize(new Dimension(320, topicBox.getPreferredSize().height));
+        topicRow.setOpaque(false);
+        JLabel lbl = new JLabel("Chủ đề");
+        lbl.setFont(lbl.getFont().deriveFont(Font.BOLD));
+        lbl.setForeground(Ui.TEXT_PRIMARY);
+        topicRow.add(lbl);
+        topicBox.setPreferredSize(new Dimension(300, 32));
         topicRow.add(topicBox);
-        p.add(topicRow, BorderLayout.NORTH);
-        topicBox.addActionListener(e -> reloadQuestions());
+        topicRow.add(questionCountLabel);
+        card.add(topicRow, BorderLayout.NORTH);
+        topicBox.addActionListener(e -> {
+            if (!loadingTopics) reloadQuestions();
+        });
 
-        // Một hàng nút đủ chữ; dài hơn bề ngang thì cuộn ngang (kéo thanh cuộn, lăn chuột hoặc Shift + lăn).
-        // Chiều cao cố định = một nút + thanh cuộn ngang, để thanh cuộn hiện/ẩn cũng không đẩy bố cục.
-        int buttonHeight = new JButton("Câu hỏi").getPreferredSize().height;
-        int barHeight = questionScroll.getHorizontalScrollBar().getPreferredSize().height;
-        questionScroll.setPreferredSize(new Dimension(0, buttonHeight + barHeight + 8));
-        questionScroll.setBorder(null);
-        questionScroll.getHorizontalScrollBar().setUnitIncrement(32);
-        p.add(questionScroll, BorderLayout.CENTER);
-        return p;
+        questionButtons.setBackground(Ui.SURFACE);
+        questionScroll.setPreferredSize(new Dimension(0, 118));
+        questionScroll.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)));
+        questionScroll.getVerticalScrollBar().setUnitIncrement(20);
+        card.add(questionScroll, BorderLayout.CENTER);
+        return card;
     }
 
     private void reloadTopics() {
+        Topic current = (Topic) topicBox.getSelectedItem();
+        UUID selectedTopicId = current == null ? null : current.id();
         Async.run(this, topics::list, list -> {
+            loadingTopics = true;
             topicBox.removeAllItems();
-            list.forEach(topicBox::addItem);
-            if (list.isEmpty()) showButtons(List.of());
+            int match = -1;
+            for (int i = 0; i < list.size(); i++) {
+                Topic t = list.get(i);
+                topicBox.addItem(t);
+                if (t.id().equals(selectedTopicId)) match = i;
+            }
+            if (!list.isEmpty()) {
+                topicBox.setSelectedIndex(match >= 0 ? match : 0);
+            }
+            loadingTopics = false;
+            if (list.isEmpty()) {
+                showButtons(List.of());
+            } else {
+                reloadQuestions();
+            }
         });
     }
 
     private void reloadQuestions() {
         Topic t = (Topic) topicBox.getSelectedItem();
-        if (t == null) return;
+        if (t == null) {
+            showButtons(List.of());
+            return;
+        }
         Async.run(this, () -> topics.questions(t.id()), this::showButtons);
     }
 
     private void showButtons(List<QuestionButton> list) {
         questionButtons.removeAll();
-        if (list.isEmpty()) questionButtons.add(new JLabel("Chủ đề này chưa có câu hỏi."));
+        questionCountLabel.setText(list.isEmpty() ? "" : "(" + list.size() + " câu hỏi)");
+        if (list.isEmpty()) {
+            questionButtons.add(Ui.mutedLabel("Chủ đề này chưa có câu hỏi."));
+        }
         for (QuestionButton q : list) {
             JButton b = new JButton(q.content());
+            b.putClientProperty(FlatClientProperties.STYLE, STYLE_QUESTION_CHIP);
+            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             b.addActionListener(e -> ask(q));
             questionButtons.add(b);
         }
         questionButtons.revalidate();
         questionButtons.repaint();
-        SwingUtilities.invokeLater(() -> questionScroll.getHorizontalScrollBar().setValue(0));
+        SwingUtilities.invokeLater(() -> questionScroll.getVerticalScrollBar().setValue(0));
+    }
+
+    private void setQuestionButtonsEnabled(boolean enabled) {
+        for (Component c : questionButtons.getComponents()) {
+            if (c instanceof JButton b) b.setEnabled(enabled);
+        }
     }
 
     // ---------- hành động ----------
     private void ask(QuestionButton q) {
+        setQuestionButtonsEnabled(false);
         Async.run(this, () -> chat.ask(q.id(), conversationId), r -> {
+            setQuestionButtonsEnabled(true);
             boolean isNew = conversationId == null;
             conversationId = r.conversationId();
             append(r.message());
@@ -192,6 +260,7 @@ public class ChatPanel extends JPanel {
             }
             reloadHistory();
         }, err -> {
+            setQuestionButtonsEnabled(true);
             Async.showError(this, err);
             // UC05 ngoại lệ 4a: câu hỏi vừa bị giáo vụ ẩn → tải lại các nút của chủ đề
             if ("QUESTION_NOT_FOUND".equals(err.getCode())) reloadQuestions();
@@ -202,8 +271,10 @@ public class ChatPanel extends JPanel {
         conversationId = null;
         heading.setText("Hội thoại mới");
         html.setLength(0);
-        render("<p style='color:#666'>Chọn một chủ đề rồi bấm câu hỏi ở khung bên dưới. Mỗi câu trả lời do giáo vụ "
-                + "khoa soạn sẵn, kèm tài liệu nguồn và số trang để bạn tự kiểm chứng.</p>");
+        render("<div style='background:#F8FAFC;border:1px solid #E2E8F0;padding:12px 14px;color:#475569'>"
+                + "Chọn một <b>chủ đề</b> rồi bấm <b>câu hỏi</b> ở khung bên dưới. "
+                + "Mỗi câu trả lời do giáo vụ khoa soạn sẵn, kèm <b>tài liệu nguồn và số trang</b> để bạn tự kiểm chứng."
+                + "</div>");
     }
 
     private void openConversation(UUID id) {
@@ -257,21 +328,54 @@ public class ChatPanel extends JPanel {
 
     private void appendNoRender(Message m) {
         html.append("<table width='100%' cellpadding='0' cellspacing='0'><tr><td align='right'>")
-            .append("<table cellpadding='8' bgcolor='#1F4E79'><tr><td><font color='white'>")
-            .append(Ui.esc(m.question().content())).append("</font></td></tr></table>")
+            .append("<table cellpadding='10' bgcolor='#1F4E79'><tr><td><font color='white'><b>")
+            .append(Ui.esc(m.question().content())).append("</b></font></td></tr></table>")
             .append("</td></tr></table>")
-            .append("<table width='100%' cellpadding='10' bgcolor='#F1F4F8' style='margin-top:6px;margin-bottom:14px'>")
-            .append("<tr><td>").append(Ui.esc(m.answer()).replace("\n", "<br>"));
+            .append("<table width='100%' cellpadding='12' bgcolor='#F8FAFC' ")
+            .append("style='margin-top:6px;margin-bottom:16px;border:1px solid #E2E8F0'>")
+            .append("<tr><td style='color:#0F172A;line-height:1.4'>")
+            .append(Ui.esc(m.answer()).replace("\n", "<br>"));
         if (m.source() != null) {
-            html.append("<br><br><font color='#555'>Nguồn: </font><a href='doc:").append(m.source().documentId())
-                .append(':').append(m.source().page()).append("'>").append(Ui.esc(m.source().title()))
-                .append(" — trang ").append(m.source().page()).append("</a>");
+            html.append("<br><br><font color='#64748B'>Nguồn: </font><a style='color:#1F4E79;font-weight:bold' href='doc:")
+                .append(m.source().documentId()).append(':').append(m.source().page()).append("'>")
+                .append(Ui.esc(m.source().title())).append(" — trang ").append(m.source().page()).append("</a>");
         }
-        html.append("<br><font size='2' color='#888'>").append(Ui.date(m.sentAt())).append("</font></td></tr></table>");
+        html.append("<br><font size='2' color='#94A3B8'>").append(Ui.date(m.sentAt())).append("</font></td></tr></table>");
     }
 
     private void render(String extra) {
-        transcript.setText("<html><body style='font-family:sans-serif;padding:6px'>" + html + extra + "</body></html>");
+        transcript.setText("<html><body style='font-family:sans-serif;padding:4px 8px;background:#FFFFFF'>"
+                + html + extra + "</body></html>");
         SwingUtilities.invokeLater(() -> transcript.setCaretPosition(transcript.getDocument().getLength()));
+    }
+
+    /** Renderer hai dòng dùng JLabel thuần để tiêu đề dài tự rút gọn dấu "…", không cắt ngang chữ. */
+    private static final class HistoryRenderer extends JPanel implements ListCellRenderer<ConversationSummary> {
+        private final JLabel titleLabel = new JLabel();
+        private final JLabel metaLabel = new JLabel();
+
+        HistoryRenderer() {
+            super(new BorderLayout(0, 3));
+            setOpaque(true);
+            titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD));
+            metaLabel.setFont(metaLabel.getFont().deriveFont(Math.max(11f, metaLabel.getFont().getSize2D() - 1.5f)));
+            add(titleLabel, BorderLayout.NORTH);
+            add(metaLabel, BorderLayout.SOUTH);
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0xEEF2F6)),
+                    BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends ConversationSummary> list,
+                                                      ConversationSummary c, int index,
+                                                      boolean isSelected, boolean cellHasFocus) {
+            titleLabel.setText(c.title());
+            metaLabel.setText(Ui.date(c.createdAt()) + " · " + c.messageCount() + " câu");
+            setBackground(isSelected ? Ui.PRIMARY_SOFT : Ui.SURFACE);
+            titleLabel.setForeground(isSelected ? Ui.PRIMARY : Ui.TEXT_PRIMARY);
+            metaLabel.setForeground(isSelected ? Ui.PRIMARY : Ui.TEXT_MUTED);
+            return this;
+        }
     }
 }
