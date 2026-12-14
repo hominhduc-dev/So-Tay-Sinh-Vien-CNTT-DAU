@@ -21,6 +21,9 @@ import vn.tangthu.client.account.view.LoginPanel;
 import vn.tangthu.client.account.view.ProfileDialog;
 import vn.tangthu.client.admin.controller.AdminController;
 import vn.tangthu.client.admin.view.HealthPanel;
+import vn.tangthu.client.admin.view.QueryLogPanel;
+import vn.tangthu.client.admin.view.SystemErrorsPanel;
+import vn.tangthu.client.admin.view.AccessLogPanel;
 import vn.tangthu.client.admin.view.UsersPanel;
 import vn.tangthu.client.chat.controller.ChatController;
 import vn.tangthu.client.chat.view.ChatPanel;
@@ -68,14 +71,18 @@ public class MainFrame extends JFrame {
         JTabbedPane tabs = new JTabbedPane();
         tabs.setBackground(Ui.SURFACE);
         tabs.addTab("Hỏi đáp", new ChatPanel(new ChatController(c), topics, documents));
-        tabs.addTab("Tài liệu", new DocumentsPanel(documents, u.role().atLeast(Role.CONTENT_ADMIN)));
+        tabs.addTab("Tài liệu", new DocumentsPanel(documents, u.role() == Role.CONTENT_ADMIN));
         if (u.role().atLeast(Role.CONTENT_ADMIN)) {
-            tabs.addTab("Soạn nội dung", new ContentPanel(topics, new QuestionController(c), documents));
+            tabs.addTab("Soạn nội dung", new ContentPanel(topics, new QuestionController(c), documents,
+                    u.role() == Role.SYSTEM_ADMIN));
         }
         if (u.role().atLeast(Role.SYSTEM_ADMIN)) {
             AdminController admin = new AdminController(c);
             tabs.addTab("Tài khoản", new UsersPanel(admin));
             tabs.addTab("Hệ thống", new HealthPanel(admin, c.address()));
+            tabs.addTab("Giám sát CSDL", new QueryLogPanel(admin));
+            tabs.addTab("Giám sát lỗi", new SystemErrorsPanel(admin));
+            tabs.addTab("Giám sát truy cập", new AccessLogPanel(admin));
         }
         // Gắn listener sau khi thêm hết tab để không tải trùng lúc khởi tạo.
         tabs.addChangeListener(e -> {
@@ -125,6 +132,9 @@ public class MainFrame extends JFrame {
         mainPanel.add(tabs, BorderLayout.CENTER);
         root.add(mainPanel, "main");
         cards.show(root, "main");
+        if (tabs.getSelectedComponent() instanceof Refreshable refreshable) {
+            refreshable.refreshOnShow();
+        }
         setTitle("Sổ Tay Sinh Viên CNTT — " + u.fullName());
     }
 

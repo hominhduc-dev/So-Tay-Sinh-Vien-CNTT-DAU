@@ -42,11 +42,12 @@ import vn.tangthu.client.content.model.Topic;
  * M2 · Hỏi đáp — bố cục ba cột cố định, mở/đóng tài liệu không làm xê dịch:
  * <ul>
  *   <li>Trái: lịch sử hội thoại (UC06).</li>
- *   <li>Giữa: các lượt hỏi – đáp; bên dưới là chọn chủ đề, rồi các nút câu hỏi tự xuống dòng (UC05).</li>
+ *   <li>Giữa: các lượt hỏi – đáp; chọn chủ đề và các nút câu hỏi nằm trong cùng khung chat (UC05).</li>
  *   <li>Phải: cột nguồn — bấm vào nguồn để tải tệp gốc qua socket, PDF hiện đúng trang trích dẫn (UC08).</li>
  * </ul>
  */
 public class ChatPanel extends JPanel implements Refreshable {
+    private static final int HISTORY_PAGE_SIZE = 3;
     private static final String STYLE_QUESTION_CHIP =
             "arc: 16; background: #FFFFFF; foreground: #0F172A; hoverBackground: #EBF2F8; "
                     + "pressedBackground: #DCE8F4; borderColor: #C8D6E5; borderWidth: 1; margin: 5,12,5,12";
@@ -56,6 +57,8 @@ public class ChatPanel extends JPanel implements Refreshable {
     private final DocumentController documents;
 
     private final DefaultListModel<ConversationSummary> history = new DefaultListModel<>();
+    private final JButton loadMoreHistory = Ui.subtleButton("Tải thêm");
+    private final JLabel historyStatus = Ui.mutedLabel("");
     private final JList<ConversationSummary> historyList = new JList<>(history) {
         @Override
         public boolean getScrollableTracksViewportWidth() {
@@ -73,6 +76,7 @@ public class ChatPanel extends JPanel implements Refreshable {
     private final StringBuilder html = new StringBuilder();
     private UUID conversationId;
     private boolean loadingHistory;
+    private boolean historyRequestInProgress;
     private boolean loadingTopics;
 
     public ChatPanel(ChatController chat, TopicController topics, DocumentController documents) {
@@ -85,17 +89,11 @@ public class ChatPanel extends JPanel implements Refreshable {
 
         add(buildHistory(), BorderLayout.WEST);
 
-        JPanel center = new JPanel(new BorderLayout(0, 12));
-        center.setOpaque(false);
-        center.add(buildTranscript(), BorderLayout.CENTER);
-        center.add(buildQuestions(), BorderLayout.SOUTH);
-        add(center, BorderLayout.CENTER);
+        add(buildTranscript(), BorderLayout.CENTER);
 
         add(source, BorderLayout.EAST);
 
         newConversation();
-        reloadTopics();
-        reloadHistory();
     }
 
     @Override
@@ -132,6 +130,14 @@ public class ChatPanel extends JPanel implements Refreshable {
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         s.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)));
         card.add(s, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        footer.setOpaque(false);
+        footer.add(historyStatus, BorderLayout.CENTER);
+        loadMoreHistory.setVisible(false);
+        loadMoreHistory.addActionListener(e -> loadMoreHistory());
+        footer.add(loadMoreHistory, BorderLayout.EAST);
+        card.add(footer, BorderLayout.SOUTH);
         return card;
     }
 
@@ -161,12 +167,17 @@ public class ChatPanel extends JPanel implements Refreshable {
         scroll.setBorder(null);
         scroll.getVerticalScrollBar().setUnitIncrement(20);
         card.add(scroll, BorderLayout.CENTER);
+        card.add(buildQuestions(), BorderLayout.SOUTH);
         return card;
     }
 
-    // ---------- dưới khung chat: chủ đề ở trên, các nút câu hỏi bọc dòng ở dưới ----------
+    // ---------- bên trong khung chat: chủ đề ở trên, các nút câu hỏi bọc dòng ở dưới ----------
     private JPanel buildQuestions() {
-        JPanel card = Ui.card(new BorderLayout(0, 8), 12);
+        JPanel card = new JPanel(new BorderLayout(0, 8));
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)),
+                BorderFactory.createEmptyBorder(10, 0, 0, 0)));
 
         JPanel topicRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         topicRow.setOpaque(false);
@@ -184,7 +195,7 @@ public class ChatPanel extends JPanel implements Refreshable {
 
         questionButtons.setBackground(Ui.SURFACE);
         questionScroll.setPreferredSize(new Dimension(0, 118));
-        questionScroll.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)));
+        questionScroll.setBorder(null);
         questionScroll.getVerticalScrollBar().setUnitIncrement(20);
         card.add(questionScroll, BorderLayout.CENTER);
         return card;
@@ -258,7 +269,8 @@ public class ChatPanel extends JPanel implements Refreshable {
             if (isNew) {
                 heading.setText(q.content());
             }
-            reloadHistory();
+            if (isNew) reloadHistory();
+            else incrementHistoryCount(conversationId);
         }, err -> {
             setQuestionButtonsEnabled(true);
             Async.showError(this, err);
@@ -288,15 +300,55 @@ public class ChatPanel extends JPanel implements Refreshable {
     }
 
     private void reloadHistory() {
-        Async.run(this, () -> chat.conversations(0, 50), page -> {
+        loadHistoryPage(0, false);
+    }
+
+    private void loadMoreHistory() {
+        if (historyRequestInProgress || !loadMoreHistory.isVisible()) return;
+        loadHistoryPage((history.size() + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE, true);
+    }
+
+    private void loadHistoryPage(int pageNumber, boolean append) {
+        if (historyRequestInProgress) return;
+        historyRequestInProgress = true;
+        loadMoreHistory.setEnabled(false);
+        UUID selectedId = historyList.getSelectedValue() == null ? null : historyList.getSelectedValue().id();
+        Async.run(this, () -> chat.conversations(pageNumber, HISTORY_PAGE_SIZE), result -> {
             loadingHistory = true;
-            history.clear();
-            page.items().forEach(history::addElement);
+            if (!append) history.clear();
+            result.items().forEach(history::addElement);
             for (int i = 0; i < history.size(); i++) {
-                if (history.get(i).id().equals(conversationId)) historyList.setSelectedIndex(i);
+                UUID id = history.get(i).id();
+                if (id.equals(conversationId) || (selectedId != null && id.equals(selectedId))) {
+                    historyList.setSelectedIndex(i);
+                    break;
+                }
             }
             loadingHistory = false;
+            historyRequestInProgress = false;
+            loadMoreHistory.setEnabled(true);
+            boolean hasMore = history.size() < result.total();
+            loadMoreHistory.setVisible(hasMore);
+            historyStatus.setText(result.total() == 0 ? "Chưa có hội thoại."
+                    : "Đang xem " + history.size() + " / " + result.total());
+        }, error -> {
+            historyRequestInProgress = false;
+            loadMoreHistory.setEnabled(true);
+            if (!append) loadMoreHistory.setVisible(!history.isEmpty());
+            Async.showError(this, error);
         });
+    }
+
+    private void incrementHistoryCount(UUID id) {
+        for (int i = 0; i < history.size(); i++) {
+            ConversationSummary summary = history.get(i);
+            if (summary.id().equals(id)) {
+                history.set(i, new ConversationSummary(summary.id(), summary.title(), summary.createdAt(),
+                        summary.messageCount() + 1));
+                historyList.setSelectedIndex(i);
+                return;
+            }
+        }
     }
 
     /** UC08: PDF hiện ở cột nguồn, mở đúng trang trích dẫn; DOCX mở bằng ứng dụng ngoài. */

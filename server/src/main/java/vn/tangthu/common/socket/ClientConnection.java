@@ -8,9 +8,9 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
-import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vn.tangthu.admin.service.SystemErrorLog;
 
 /**
  * Phục vụ MỘT kết nối TCP trên một luồng riêng: lặp đọc khung yêu cầu → điều phối → ghi khung
@@ -23,11 +23,13 @@ class ClientConnection implements Runnable {
     private final Socket socket;
     private final SocketDispatcher dispatcher;
     private final int maxFrameBytes;
+    private final SystemErrorLog systemErrors;
 
-    ClientConnection(Socket socket, SocketDispatcher dispatcher, int maxFrameBytes) {
+    ClientConnection(Socket socket, SocketDispatcher dispatcher, int maxFrameBytes, SystemErrorLog systemErrors) {
         this.socket = socket;
         this.dispatcher = dispatcher;
         this.maxFrameBytes = maxFrameBytes;
+        this.systemErrors = systemErrors;
     }
 
     @Override
@@ -44,18 +46,22 @@ class ClientConnection implements Runnable {
                 while ((frame = FrameCodec.read(in, maxFrameBytes)) != null) {
                     SocketDispatcher.DispatchResult result = dispatcher.dispatch(peer, frame);
                     FrameCodec.write(out, result.response());
-                    log.info("[TRẢ KQ ] Client {} | #{} | action={} | ok={} | {} | {} ms",
-                            peer, result.reqId(), result.action(), result.ok(), result.responseDesc(),
-                            String.format(Locale.US, "%.1f", result.elapsedMs()));
+                    log.info("[KQ] {} | {} | {}", peer, result.action(), result.ok() ? "OK" : "LỖI");
                     served++;
                 }
             } catch (FrameCodec.FrameTooLargeException e) {
+                systemErrors.record(clientIp(peer), "socket.frame", "FRAME_TOO_LARGE",
+                        "Client gửi khung dữ liệu vượt giới hạn cho phép.");
                 log.warn("[VI PHẠM] Client {} | {} — đóng kết nối", peer, e.getMessage());
                 FrameCodec.write(out, dispatcher.error(null, "FRAME_TOO_LARGE", "Thông điệp vượt quá giới hạn."));
             }
         } catch (SocketTimeoutException e) {
+            systemErrors.record(clientIp(peer), "socket.connection", "NETWORK_TIMEOUT",
+                    "Kết nối client hết thời gian chờ.");
             log.info("[HẾT CHỜ] Client {} im lặng quá lâu — đóng kết nối", peer);
         } catch (IOException e) {
+            systemErrors.record(clientIp(peer), "socket.connection", "NETWORK_DISCONNECT",
+                    "Kết nối client bị ngắt bất thường.");
             log.info("[NGẮT KN] Client {} ngắt kết nối đột ngột: {}", peer, e.getMessage());
         } finally {
             log.info("[NGẮT KN] Client {} — đã phục vụ {} yêu cầu", peer, served);
@@ -66,5 +72,15 @@ class ClientConnection implements Runnable {
         if (addr == null) return "-";
         String s = addr.toString();
         return s.startsWith("/") ? s.substring(1) : s;
+    }
+
+    private static String clientIp(String peer) {
+        if (peer == null || peer.isBlank()) return "-";
+        if (peer.startsWith("[")) {
+            int end = peer.indexOf(']');
+            return end > 0 ? peer.substring(1, end) : peer;
+        }
+        int colon = peer.lastIndexOf(':');
+        return colon > 0 && peer.indexOf(':') == colon ? peer.substring(0, colon) : peer;
     }
 }

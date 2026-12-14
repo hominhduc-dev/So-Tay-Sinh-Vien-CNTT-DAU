@@ -49,6 +49,7 @@ public class ContentPanel extends JPanel implements Refreshable {
     private final TopicController topics;
     private final QuestionController questions;
     private final DocumentController documents;
+    private final boolean readOnly;
 
     private final DefaultListModel<Topic> topicModel = new DefaultListModel<>();
     private final JList<Topic> topicList = new JList<>(topicModel);
@@ -72,30 +73,38 @@ public class ContentPanel extends JPanel implements Refreshable {
     private UUID editingId;
 
     public ContentPanel(TopicController topics, QuestionController questions, DocumentController documents) {
+        this(topics, questions, documents, false);
+    }
+
+    public ContentPanel(TopicController topics, QuestionController questions, DocumentController documents,
+                        boolean readOnly) {
         super(new BorderLayout(12, 12));
         this.topics = topics;
         this.questions = questions;
         this.documents = documents;
+        this.readOnly = readOnly;
         setBackground(Ui.BG_APP);
         Ui.pad(this, 12);
 
         add(buildTopics(), BorderLayout.WEST);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildQuestions(), buildForm());
-        split.setResizeWeight(0.45);
-        split.setBorder(null);
-        split.setDividerSize(8);
-        split.setOpaque(false);
-        add(split, BorderLayout.CENTER);
+        if (readOnly) {
+            add(buildQuestions(), BorderLayout.CENTER);
+        } else {
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildQuestions(), buildForm());
+            split.setResizeWeight(0.45);
+            split.setBorder(null);
+            split.setDividerSize(8);
+            split.setOpaque(false);
+            add(split, BorderLayout.CENTER);
+        }
 
-        reloadDocuments();
-        reloadTopics(null);
         clearForm();
         updateTopicButtons();
     }
 
     @Override
     public void refreshOnShow() {
-        reloadDocuments();
+        if (!readOnly) reloadDocuments();
         reloadTopics(null);
     }
 
@@ -137,6 +146,7 @@ public class ContentPanel extends JPanel implements Refreshable {
 
         JPanel buttons = new JPanel(new GridLayout(1, 3, 6, 0));
         buttons.setOpaque(false);
+        if (readOnly) return card;
         addTopicBtn.addActionListener(e -> addTopic());
         editTopicBtn.addActionListener(e -> editTopic());
         delTopicBtn.addActionListener(e -> deleteTopic());
@@ -149,8 +159,8 @@ public class ContentPanel extends JPanel implements Refreshable {
 
     private void updateTopicButtons() {
         boolean hasTopic = topicList.getSelectedValue() != null;
-        editTopicBtn.setEnabled(hasTopic);
-        delTopicBtn.setEnabled(hasTopic);
+        editTopicBtn.setEnabled(hasTopic && !readOnly);
+        delTopicBtn.setEnabled(hasTopic && !readOnly);
     }
 
     private void reloadTopics(UUID select) {
@@ -325,11 +335,12 @@ public class ContentPanel extends JPanel implements Refreshable {
     private void save() {
         Topic t = topicList.getSelectedValue();
         Document d = (Document) document.getSelectedItem();
-        if (t == null) { Ui.info(this, "Chọn chủ đề trước."); return; }
-        if (d == null) { Ui.info(this, "Mỗi câu trả lời phải có tài liệu nguồn — tải tài liệu lên trước."); return; }
+        if (t == null) { reportValidation("question.topic.required"); Ui.info(this, "Chọn chủ đề trước."); return; }
+        if (d == null) { reportValidation("question.source.required"); Ui.info(this, "Mỗi câu trả lời phải có tài liệu nguồn — tải tài liệu lên trước."); return; }
         String c = content.getText().trim();
         String a = answer.getText().trim();
         if (c.isEmpty() || a.isEmpty()) {
+            reportValidation(c.isEmpty() ? "question.content.required" : "question.answer.required");
             Ui.info(this, "Nhập đầy đủ nội dung câu hỏi và câu trả lời.");
             return;
         }
@@ -348,6 +359,10 @@ public class ContentPanel extends JPanel implements Refreshable {
             saveBtn.setEnabled(true);
             Async.showError(this, err);
         });
+    }
+
+    private void reportValidation(String reason) {
+        Async.run(this, () -> { questions.reportValidation(reason); return null; }, ignored -> {}, ignored -> {});
     }
 
     private void hideQuestion() {

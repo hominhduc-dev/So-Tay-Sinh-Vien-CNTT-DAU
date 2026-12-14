@@ -8,6 +8,7 @@ import vn.tangthu.common.config.AppProperties;
 import vn.tangthu.account.dto.UserDto;
 import vn.tangthu.common.exception.ApiException;
 import vn.tangthu.account.model.User;
+import vn.tangthu.account.model.Role;
 import vn.tangthu.account.repository.UserRepository;
 import vn.tangthu.common.security.JwtService;
 
@@ -15,28 +16,45 @@ import vn.tangthu.common.security.JwtService;
 @Service
 public class AuthService {
     private static final String BAD_LOGIN = "Thông tin đăng nhập không đúng.";
+    private static final String LOCKED_LOGIN = "Tài khoản đã bị khóa do đăng nhập sai quá 5 lần. Vui lòng liên hệ quản trị viên để mở khóa.";
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final String department;
+    private final LoginAttemptTracker attempts;
+    private final AccountLockService accountLocks;
 
-    public AuthService(UserRepository users, PasswordEncoder encoder, JwtService jwt, AppProperties props) {
+    public AuthService(UserRepository users, PasswordEncoder encoder, JwtService jwt, AppProperties props,
+                       LoginAttemptTracker attempts, AccountLockService accountLocks) {
         this.users = users;
         this.encoder = encoder;
         this.jwt = jwt;
         this.department = props.department();
+        this.attempts = attempts;
+        this.accountLocks = accountLocks;
     }
 
     public record LoginResult(String token, UserDto user) {}
 
     /** UC01. Mọi lý do thất bại trả cùng một thông báo để không lộ tài khoản nào tồn tại. */
-    @Transactional(readOnly = true)
+    @Transactional
     public LoginResult login(String login, String password) {
         User u = users.findByLogin(login.trim())
-                .filter(x -> x.canUseSystem(department))
-                .filter(x -> x.login(password, encoder))
+                .filter(x -> department.equalsIgnoreCase(x.getDepartment()))
                 .orElseThrow(() -> ApiException.unauthorized(BAD_LOGIN));
+        if (!u.isActive()) throw ApiException.unauthorized(LOCKED_LOGIN);
+        if (!encoder.matches(password, u.getPasswordHash())) {
+            if (u.getRole() == Role.SYSTEM_ADMIN) {
+                throw ApiException.unauthorized(BAD_LOGIN);
+            }
+            if (attempts.failed(u.getId()) >= 5) {
+                accountLocks.lock(u.getId());
+                throw ApiException.unauthorized(LOCKED_LOGIN);
+            }
+            throw ApiException.unauthorized(BAD_LOGIN);
+        }
+        attempts.reset(u.getId());
         return new LoginResult(jwt.issue(u.getId()), UserDto.of(u));
     }
 

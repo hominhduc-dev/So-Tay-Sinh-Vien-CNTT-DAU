@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1400" viewBox="0 0 1900 1400">
+<rect width="100%" height="100%" fill="#fff"/>
+<style>text{font-family:"Times New Roman",Georgia,serif;fill:#000}.uc{fill:#fff;stroke:#000;stroke-width:1.8}.actor{fill:#fff;stroke:#000;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect x="500.0" y="80.0" width="1280.0" height="1250.0" fill="#fff" stroke="#000" stroke-width="2"/>
+<text x="1140.0" y="116.0" font-size="18" font-weight="700" text-anchor="middle">HỆ THỐNG SỔ TAY SINH VIÊN CNTT</text>
+<path d="M 230 150 L 650 175" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 170 L 650 295" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 190 L 650 415" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 210 L 650 535" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 230 L 650 655" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 250 L 650 775" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 820 L 480 820 L 480 875 L 500 875 L 1240 875" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 840 L 480 840 L 480 970 L 500 970 L 1240 970" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 860 L 480 860 L 480 1065 L 500 1065 L 1240 1065" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 1080 L 460 1080 L 460 1160 L 500 1160 L 1240 1160" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 230 1110 L 460 1110 L 460 1255 L 500 1255 L 1240 1255" fill="none" stroke="#000" stroke-width="1.5"/>
+<path d="M 100 810 L 55 810 L 55 210 L 100 210" fill="none" stroke="#000" stroke-width="2"/>
+<path d="M 90.0 196.0 L 100.0 210.0 L 110.0 196.0 Z" fill="#fff" stroke="#000" stroke-width="2"/>
+<path d="M 100 1090 L 35 1090 L 35 810 L 100 810" fill="none" stroke="#000" stroke-width="2"/>
+<path d="M 90.0 796.0 L 100.0 810.0 L 110.0 796.0 Z" fill="#fff" stroke="#000" stroke-width="2"/>
+<ellipse class="uc" cx="860.0" cy="175.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="180.0" font-size="15" text-anchor="middle">Đăng nhập hệ thống</text>
+<ellipse class="uc" cx="860.0" cy="295.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="300.0" font-size="15" text-anchor="middle">Đổi mật khẩu</text>
+<ellipse class="uc" cx="860.0" cy="415.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="420.0" font-size="15" text-anchor="middle">Tra cứu câu trả lời theo chủ đề</text>
+<ellipse class="uc" cx="860.0" cy="535.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="540.0" font-size="15" text-anchor="middle">Xem lại hội thoại</text>
+<ellipse class="uc" cx="860.0" cy="655.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="660.0" font-size="15" text-anchor="middle">Tra cứu kho tài liệu</text>
+<ellipse class="uc" cx="860.0" cy="775.0" rx="210.0" ry="40.0"/>
+<text x="860.0" y="780.0" font-size="15" text-anchor="middle">Mở tài liệu nguồn tại trang trích dẫn</text>
+<ellipse class="uc" cx="1450.0" cy="875.0" rx="210.0" ry="40.0"/>
+<text x="1450.0" y="880.0" font-size="15" text-anchor="middle">Quản lý tài liệu</text>
+<ellipse class="uc" cx="1450.0" cy="970.0" rx="210.0" ry="40.0"/>
+<text x="1450.0" y="975.0" font-size="15" text-anchor="middle">Quản lý chủ đề</text>
+<ellipse class="uc" cx="1450.0" cy="1065.0" rx="210.0" ry="40.0"/>
+<text x="1450.0" y="1070.0" font-size="15" text-anchor="middle">Quản lý câu hỏi và câu trả lời</text>
+<ellipse class="uc" cx="1450.0" cy="1160.0" rx="210.0" ry="40.0"/>
+<text x="1450.0" y="1165.0" font-size="15" text-anchor="middle">Quản lý tài khoản người dùng</text>
+<ellipse class="uc" cx="1450.0" cy="1255.0" rx="210.0" ry="40.0"/>
+<text x="1450.0" y="1260.0" font-size="15" text-anchor="middle">Kiểm tra trạng thái hệ thống</text>
+<circle class="actor" cx="165.0" cy="169.0" r="17"/>
+<path class="actor" d="M 165.0 186.0 L 165.0 234.0 M 137.0 194.0 L 193.0 194.0 M 165.0 234.0 L 140.0 260.0 M 165.0 234.0 L 190.0 260.0"/>
+<text x="165.0" y="276.0" font-size="15" text-anchor="middle">Người dùng</text>
+<circle class="actor" cx="165.0" cy="769.0" r="17"/>
+<path class="actor" d="M 165.0 786.0 L 165.0 834.0 M 137.0 794.0 L 193.0 794.0 M 165.0 834.0 L 140.0 860.0 M 165.0 834.0 L 190.0 860.0"/>
+<text x="165.0" y="876.0" font-size="15" text-anchor="middle">Giáo vụ khoa</text>
+<circle class="actor" cx="165.0" cy="1049.0" r="17"/>
+<path class="actor" d="M 165.0 1066.0 L 165.0 1114.0 M 137.0 1074.0 L 193.0 1074.0 M 165.0 1114.0 L 140.0 1140.0 M 165.0 1114.0 L 190.0 1140.0"/>
+<text x="165.0" y="1156.0" font-size="15" text-anchor="middle">Quản trị viên</text>
+</svg>

@@ -32,14 +32,17 @@ public class TopicSocketController implements SocketController {
         routes.secured("topic.list", Role.USER, r -> topics.list());
         routes.secured("topic.questions", Role.USER, r -> topics.buttons(r.uuid("topicId")));
         routes.secured("topic.create", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             CreateTopic req = r.body(CreateTopic.class);
             return topics.create(req.name(), req.sortOrder());
         });
         routes.secured("topic.update", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             UpdateTopic req = r.body(UpdateTopic.class);
             return topics.update(r.uuid("id"), req.name(), req.sortOrder());
         });
         routes.secured("topic.delete", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             topics.delete(r.uuid("id"));
             return Map.of();
         });

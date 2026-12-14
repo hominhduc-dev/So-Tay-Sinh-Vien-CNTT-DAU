@@ -84,7 +84,6 @@ public class HealthPanel extends JPanel implements Refreshable {
         content.add(details, BorderLayout.SOUTH);
 
         add(content, BorderLayout.NORTH);
-        refresh();
     }
 
     @Override

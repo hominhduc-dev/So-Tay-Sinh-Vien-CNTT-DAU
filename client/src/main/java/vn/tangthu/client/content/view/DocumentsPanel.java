@@ -122,7 +122,6 @@ public class DocumentsPanel extends JPanel implements Refreshable {
 
         add(card, BorderLayout.CENTER);
         updateButtons();
-        load(0);
     }
 
     @Override

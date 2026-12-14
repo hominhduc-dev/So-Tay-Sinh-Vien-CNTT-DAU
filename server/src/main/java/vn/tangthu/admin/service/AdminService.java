@@ -11,14 +11,17 @@ import vn.tangthu.common.exception.ApiException;
 import vn.tangthu.account.model.Role;
 import vn.tangthu.account.model.User;
 import vn.tangthu.account.repository.UserRepository;
+import vn.tangthu.account.service.LoginAttemptTracker;
 
 /** M4 · Quản trị tài khoản: UC14, UC15, UC16. */
 @Service
 public class AdminService {
     private final UserRepository users;
+    private final LoginAttemptTracker loginAttempts;
 
-    public AdminService(UserRepository users) {
+    public AdminService(UserRepository users, LoginAttemptTracker loginAttempts) {
         this.users = users;
+        this.loginAttempts = loginAttempts;
     }
 
     /** UC14 */
@@ -45,6 +48,7 @@ public class AdminService {
                 .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "Không tìm thấy tài khoản."));
         if (active != null) {
             u.setActive(active);
+            if (active) loginAttempts.reset(u.getId());
         }
         if (role != null) {
             u.assignRole(role);

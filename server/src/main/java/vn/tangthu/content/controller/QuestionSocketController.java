@@ -28,10 +28,16 @@ public class QuestionSocketController implements SocketController {
     @Override
     public void register(Routes routes) {
         routes.secured("question.listForEditor", Role.CONTENT_ADMIN, r -> questions.listForEditor(r.uuid("topicId")));
-        routes.secured("question.create", Role.CONTENT_ADMIN, r -> questions.create(r.body(QuestionRequest.class).toInput()));
-        routes.secured("question.update", Role.CONTENT_ADMIN,
-                r -> questions.update(r.uuid("id"), r.body(QuestionRequest.class).toInput()));
+        routes.secured("question.create", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
+            return questions.create(r.body(QuestionRequest.class).toInput());
+        });
+        routes.secured("question.update", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
+            return questions.update(r.uuid("id"), r.body(QuestionRequest.class).toInput());
+        });
         routes.secured("question.hide", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             questions.hide(r.uuid("id"));
             return Map.of();
         });

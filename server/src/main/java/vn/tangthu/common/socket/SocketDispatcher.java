@@ -11,11 +11,15 @@ import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import vn.tangthu.account.model.Role;
 import vn.tangthu.account.model.User;
 import vn.tangthu.account.repository.UserRepository;
+import vn.tangthu.admin.service.QueryAuditLog;
+import vn.tangthu.admin.service.SystemErrorLog;
+import vn.tangthu.admin.service.AccessAuditLog;
 import vn.tangthu.common.config.AppProperties;
 import vn.tangthu.common.exception.ApiException;
 import vn.tangthu.common.security.AuthUser;
@@ -50,14 +54,21 @@ public class SocketDispatcher {
     private final JwtService jwt;
     private final UserRepository users;
     private final String department;
+    private final QueryAuditLog queryAuditLog;
+    private final SystemErrorLog systemErrorLog;
+    private final AccessAuditLog accessAuditLog;
 
     public SocketDispatcher(List<SocketController> controllers, ObjectMapper json, Validator validator,
-                            JwtService jwt, UserRepository users, AppProperties props) {
+                            JwtService jwt, UserRepository users, AppProperties props, QueryAuditLog queryAuditLog,
+                            SystemErrorLog systemErrorLog, AccessAuditLog accessAuditLog) {
         this.json = json;
         this.validator = validator;
         this.jwt = jwt;
         this.users = users;
         this.department = props.department();
+        this.queryAuditLog = queryAuditLog;
+        this.systemErrorLog = systemErrorLog;
+        this.accessAuditLog = accessAuditLog;
         SocketController.Routes registry = new SocketController.Routes() {
             public void open(String action, SocketController.Handler h) { add(action, null, h); }
             public void secured(String action, Role role, SocketController.Handler h) { add(action, role, h); }
@@ -79,10 +90,13 @@ public class SocketDispatcher {
     }
 
     DispatchResult dispatch(String peer, byte[] frame) {
+        MDC.put("clientIp", clientIp(peer));
         long startNs = System.nanoTime();
         JsonNode id = null;
         String reqId = "-";
         String action = "";
+        String account = "anonymous";
+        String roleName = "-";
         try {
             JsonNode req;
             try {
@@ -104,6 +118,7 @@ public class SocketDispatcher {
             id = req.get("id");
             reqId = id == null || id.isNull() ? "-" : id.asText("-");
             action = req.path("action").asText("");
+            if ("auth.login".equals(action)) account = req.path("data").path("login").asText("unknown");
             if (peer != null) {
                 log.info("[NHẬN   ] Client {} | #{} | action={} | {}",
                         peer, reqId, action.isEmpty() ? "-" : action, describeRequest(action, req, frame.length));
@@ -111,25 +126,74 @@ public class SocketDispatcher {
             Route route = routes.get(action);
             if (route == null) throw new ApiException("UNKNOWN_ACTION", "Không có action '" + action + "'.");
             AuthUser me = route.minRole() == null ? null : authorize(req.path("token").asText(null), route.minRole());
+            if (me != null) {
+                account = me.code();
+                roleName = me.role().name();
+            }
             Object result = route.handler().handle(new SocketRequest(action, req.get("data"), me, json, validator));
+            recordQuery(action, true, startNs);
             ObjectNode res = json.createObjectNode();
             res.set("id", id);
             res.put("ok", true);
             JsonNode dataNode = json.valueToTree(result);
+            if ("auth.login".equals(action)) {
+                account = dataNode.path("user").path("code").asText(account);
+                roleName = dataNode.path("user").path("role").asText("-");
+            }
             res.set("data", dataNode);
             byte[] responseBytes = json.writeValueAsBytes(res);
             double elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0;
             String respDesc = describeResponse(action, dataNode, responseBytes.length);
+            recordAccess(peer, account, roleName, action, "THÀNH CÔNG", "-");
             return new DispatchResult(responseBytes, reqId, action, true, respDesc, elapsedMs);
         } catch (ApiException e) {
+            recordQuery(action, false, startNs);
+            recordError(peer, action, e.getCode(), e.getMessage());
+            recordAccess(peer, account, roleName, action, "THẤT BẠI", e.getCode());
             return errorResult(id, reqId, action, e.getCode(), e.getMessage(), startNs);
         } catch (DataIntegrityViolationException e) {
+            recordQuery(action, false, startNs);
+            recordError(peer, action, "CONFLICT", "Dữ liệu xung đột với bản ghi đã có.");
+            recordAccess(peer, account, roleName, action, "THẤT BẠI", "CONFLICT");
             log.warn("Vi phạm ràng buộc dữ liệu: {}", e.getMostSpecificCause().getMessage());
             return errorResult(id, reqId, action, "CONFLICT", "Dữ liệu xung đột với bản ghi đã có.", startNs);
         } catch (Exception e) {
+            recordQuery(action, false, startNs);
+            recordError(peer, action, "INTERNAL_ERROR", "Lỗi máy chủ.");
+            recordAccess(peer, account, roleName, action, "THẤT BẠI", "INTERNAL_ERROR");
             log.error("Lỗi xử lý yêu cầu socket", e);
             return errorResult(id, reqId, action, "INTERNAL_ERROR", "Lỗi máy chủ.", startNs);
+        } finally {
+            MDC.remove("clientIp");
         }
+    }
+
+    private void recordAccess(String peer, String account, String role, String action, String result, String detail) {
+        if ("system.ping".equals(action) || "system.queryLog".equals(action)
+                || "system.errors".equals(action) || "system.accessLog".equals(action)) return;
+        accessAuditLog.record(clientIp(peer), account, role,
+                action == null || action.isBlank() ? "-" : action, result, detail);
+    }
+
+    private void recordError(String peer, String action, String code, String message) {
+        systemErrorLog.record(clientIp(peer), action == null || action.isBlank() ? "-" : action, code, message);
+    }
+
+    private static String clientIp(String peer) {
+        if (peer == null || peer.isBlank() || "-".equals(peer)) return "local";
+        if (peer.startsWith("[")) {
+            int end = peer.indexOf(']');
+            return end > 0 ? peer.substring(1, end) : peer;
+        }
+        int colon = peer.lastIndexOf(':');
+        return colon > 0 && peer.indexOf(':') == colon ? peer.substring(0, colon) : peer;
+    }
+
+    private void recordQuery(String action, boolean ok, long startNs) {
+        if (action == null || action.isBlank() || "system.ping".equals(action) || "system.queryLog".equals(action)) return;
+        QueryOperationCatalog.Description description = QueryOperationCatalog.forAction(action);
+        queryAuditLog.record(action, description.operation(), description.tables(), ok ? "Thành công" : "Thất bại",
+                (System.nanoTime() - startNs) / 1_000_000.0);
     }
 
     private DispatchResult errorResult(JsonNode id, String reqId, String action, String code, String message,
@@ -190,7 +254,7 @@ public class SocketDispatcher {
                 .filter(u -> u.canUseSystem(department));
         User u = user.orElseThrow(() -> ApiException.unauthorized("Cần đăng nhập."));
         if (LEVEL.get(u.getRole()) < LEVEL.get(minRole)) throw ApiException.forbidden("Không đủ quyền.");
-        return new AuthUser(u.getId(), u.getRole());
+        return new AuthUser(u.getId(), u.getRole(), u.getCode());
     }
 
     public byte[] error(JsonNode id, String code, String message) {

@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import vn.tangthu.common.config.AppProperties;
+import vn.tangthu.admin.service.SystemErrorLog;
 
 /**
  * Máy chủ TCP: mở {@link ServerSocket} ở cổng {@code app.socket.port} (mặc định 9090), một luồng
@@ -35,15 +36,17 @@ public class SocketServer implements SmartLifecycle {
 
     private final SocketDispatcher dispatcher;
     private final AppProperties.Socket cfg;
+    private final SystemErrorLog systemErrors;
     private final AtomicInteger seq = new AtomicInteger();
     private ServerSocket server;
     private ExecutorService workers;
     private Thread acceptor;
     private volatile boolean running;
 
-    public SocketServer(SocketDispatcher dispatcher, AppProperties props) {
+    public SocketServer(SocketDispatcher dispatcher, AppProperties props, SystemErrorLog systemErrors) {
         this.dispatcher = dispatcher;
         this.cfg = props.socket();
+        this.systemErrors = systemErrors;
     }
 
     @Override
@@ -212,10 +215,14 @@ public class SocketServer implements SmartLifecycle {
                 Socket client = server.accept();          // chặn cho tới khi có client nối tới
                 client.setTcpNoDelay(true);
                 client.setSoTimeout(idleMs);
-                workers.execute(new ClientConnection(client, dispatcher, maxFrame));
+                workers.execute(new ClientConnection(client, dispatcher, maxFrame, systemErrors));
             } catch (SocketException e) {
-                if (running) log.warn("Lỗi chấp nhận kết nối: {}", e.getMessage());
+                if (running) {
+                    systemErrors.record("-", "socket.accept", "NETWORK_ACCEPT", "Server gặp lỗi khi nhận kết nối client.");
+                    log.warn("Lỗi chấp nhận kết nối: {}", e.getMessage());
+                }
             } catch (IOException e) {
+                systemErrors.record("-", "socket.accept", "NETWORK_ACCEPT", "Server gặp lỗi khi nhận kết nối client.");
                 log.warn("Lỗi chấp nhận kết nối: {}", e.getMessage());
             }
         }

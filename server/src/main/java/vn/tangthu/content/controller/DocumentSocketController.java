@@ -51,6 +51,7 @@ public class DocumentSocketController implements SocketController {
                     "contentBase64", Base64.getEncoder().encodeToString(bytes));
         });
         routes.secured("document.upload", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             String title = r.text("title");
             if (title == null || title.trim().length() < 3 || title.trim().length() > 500) {
                 throw ApiException.validation("Tiêu đề 3–500 ký tự.");
@@ -65,11 +66,13 @@ public class DocumentSocketController implements SocketController {
             return documents.upload(r.me().id(), title, r.text("fileName"), content);
         });
         routes.secured("document.rename", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             RenameRequest req = r.body(RenameRequest.class);
             if (req.title() == null || req.title().isBlank()) throw ApiException.validation("Tiêu đề 3–500 ký tự.");
             return documents.rename(r.uuid("id"), req.title());
         });
         routes.secured("document.delete", Role.CONTENT_ADMIN, r -> {
+            ContentRole.requireEditor(r);
             documents.remove(r.uuid("id"));
             return Map.of();
         });

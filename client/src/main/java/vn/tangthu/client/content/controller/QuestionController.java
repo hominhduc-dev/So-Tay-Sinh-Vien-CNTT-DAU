@@ -36,4 +36,8 @@ public class QuestionController {
     public void hide(UUID id) {
         client.call("question.hide", SocketClient.params("id", id));
     }
+
+    public void reportValidation(String reason) {
+        client.call("client.reportValidation", SocketClient.params("reason", reason));
+    }
 }
