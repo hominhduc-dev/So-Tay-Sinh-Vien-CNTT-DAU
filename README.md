@@ -174,6 +174,38 @@ Server đọc cấu hình qua biến môi trường `DATABASE_URL`, `DB_USER`, `
 Nếu đã đổi `DB_HOST_PORT`, đặt thêm `DATABASE_URL=jdbc:postgresql://localhost:<cổng>/tangthu`.
 Chi tiết: [`server/README.md`](server/README.md), [`client/README.md`](client/README.md).
 
+### Theo dõi lỗi ở một terminal riêng
+
+Terminal chính in mọi gói tin. Muốn xem riêng các lỗi (giống tab **Giám sát lỗi** của quản trị viên) thì mở
+thêm một terminal trong thư mục repo và chạy:
+
+```powershell
+.\scripts\server-check-error.ps1                  # 50 dòng gần nhất rồi theo dõi tiếp; Ctrl+C để thoát
+.\scripts\server-check-error.ps1 -Tail 200
+.\scripts\server-check-error.ps1 -ChiLoiHeThong   # chỉ các lỗi của tab Giám sát lỗi
+```
+
+```bash
+sh scripts/server-check-error.sh                  # Linux / macOS; thêm "200 -s" để xem 200 dòng, chỉ lỗi của tab
+```
+
+Server ghi mọi dòng WARN / ERROR vào `system-errors.log`: trong Docker là volume `logs` (`/data/logs`), chạy
+bằng IntelliJ hay `mvn` là `server/logs/`. Script tự chọn nguồn: có container `server` đang chạy thì đọc
+trong container, không thì đọc `server/logs/` (ép đọc tệp: `-Local`). Có hai loại dòng:
+
+| Dòng | Nội dung |
+|---|---|
+| `[LỖI HT ] Loại \| IP client \| Thao tác \| Mã lỗi \| Nội dung` | đúng các lỗi tab Giám sát lỗi hiển thị: sai đăng nhập, thiếu quyền, action không có, khung sai, client ngắt đột ngột, CSDL không truy cập được, lỗi client báo về |
+| các dòng WARN / ERROR khác | vi phạm giao thức, xung đột dữ liệu, lỗi máy chủ kèm stack trace |
+
+Màu trong PowerShell: vàng là lỗi chức năng / client / CSDL, tím là lỗi mạng, đỏ là lỗi máy chủ.
+
+Muốn gõ gọn `server-check-error` ở bất kỳ đâu, thêm hàm này vào `$PROFILE` (đổi đường dẫn cho đúng máy):
+
+```powershell
+function server-check-error { & 'D:\duong-dan\knowledge-base-rag\scripts\server-check-error.ps1' @args }
+```
+
 ### Tài khoản demo
 
 Mật khẩu chung: `Matkhau@123`

@@ -14,6 +14,9 @@ target/
 storage/
 uploads/
 
+# Log lúc chạy (server/logs/system-errors.log …)
+logs/
+
 # Bản dump CSDL — chứa dữ liệu sinh viên thật
 backup/
 

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Log của server:
+  - CONSOLE: mọi log từ INFO trở lên, mẫu dòng lấy từ logging.pattern.console trong application.yml.
+  - ERROR_FILE: chỉ các dòng WARN / ERROR, ghi vào ${app.log-dir}/system-errors.log. Gồm các lỗi mà
+    tab "Giám sát lỗi" của quản trị viên hiển thị (logger tangthu.system-error, thẻ [LỖI HT ]) và
+    các cảnh báo / lỗi khác của server kèm stack trace. Lệnh scripts/server-check-error theo dõi tệp này.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <springProperty scope="context" name="LOG_DIR" source="app.log-dir" defaultValue="logs"/>
+
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+        <file>${LOG_DIR}/system-errors.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/system-errors.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <maxFileSize>5MB</maxFileSize>
+            <maxHistory>14</maxHistory>
+            <totalSizeCap>50MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{HH:mm:ss dd/MM/yyyy} %-5level %-16logger{0} %msg%n%wEx</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ERROR_FILE"/>
+    </root>
+</configuration>

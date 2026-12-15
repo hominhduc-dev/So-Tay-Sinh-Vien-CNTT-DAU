@@ -10,3 +10,4 @@ app:
     secret: test-secret-for-integration-tests-only-0123456789
     ttl: PT1H
   storage-dir: target/test-storage
+  log-dir: target/test-logs

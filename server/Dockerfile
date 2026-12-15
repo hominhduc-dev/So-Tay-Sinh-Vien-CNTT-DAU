@@ -9,9 +9,10 @@ RUN mvn -q -B -DskipTests package
 # Giai đoạn 2: chạy bằng JRE
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-RUN useradd --system --uid 1001 app && mkdir -p /data/storage && chown app /data/storage
+RUN useradd --system --uid 1001 app && mkdir -p /data/storage /data/logs && chown app /data/storage /data/logs
 COPY --from=build /src/target/tangthu-server-*.jar app.jar
 USER app
-ENV STORAGE_DIR=/data/storage
+ENV STORAGE_DIR=/data/storage \
+    LOG_DIR=/data/logs
 EXPOSE 9090
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

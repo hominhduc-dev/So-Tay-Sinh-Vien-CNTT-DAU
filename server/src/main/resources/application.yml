@@ -35,6 +35,7 @@ app:
     secret: ${JWT_SECRET}         # ≥ 32 byte, bắt buộc
     ttl: ${JWT_TTL:PT8H}
   storage-dir: ${STORAGE_DIR:./storage}
+  log-dir: ${LOG_DIR:logs}         # chứa system-errors.log (chỉ WARN/ERROR), đọc bằng scripts/server-check-error
   department: ${APP_DEPARTMENT:CNTT}
   socket:
     port: ${SOCKET_PORT:9090}

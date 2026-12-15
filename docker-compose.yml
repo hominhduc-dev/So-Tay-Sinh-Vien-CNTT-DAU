@@ -27,8 +27,10 @@ services:
       FLYWAY_LOCATIONS: ${FLYWAY_LOCATIONS:-classpath:db/migration,classpath:db/demo}
       SERVER_PUBLIC_HOST: ${SERVER_PUBLIC_HOST:-}
       SERVER_PUBLIC_PORT: ${SOCKET_PORT:-9090}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}       # giờ trong log; CSDL vẫn lưu UTC (hibernate.jdbc.time_zone)
     volumes:
       - storage:/data/storage
+      - logs:/data/logs               # system-errors.log, đọc bằng scripts/server-check-error
     ports:
       - "${SOCKET_PORT:-9090}:9090"   # cổng TCP socket, mở cho các máy trong LAN
     depends_on:
@@ -38,3 +40,4 @@ services:
 volumes:
   pgdata: {}
   storage: {}
+  logs: {}
