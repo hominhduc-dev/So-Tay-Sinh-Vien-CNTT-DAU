@@ -42,3 +42,11 @@ app:
     threads: ${SOCKET_THREADS:64}
     max-frame-mb: 32               # đủ cho tệp 20 MB đã mã hóa base64
     idle-timeout: ${SOCKET_IDLE_TIMEOUT:PT30M}
+
+# RAG is opt-in. The default Ollama endpoint never sends text to a cloud service.
+rag:
+  enabled: ${RAG_ENABLED:false}
+  ollama-url: ${RAG_OLLAMA_URL:http://127.0.0.1:11434}
+  embedding-model: ${RAG_EMBEDDING_MODEL:bge-m3}
+  chat-model: ${RAG_CHAT_MODEL:qwen2.5:3b}
+  max-distance: ${RAG_MAX_DISTANCE:0.45}

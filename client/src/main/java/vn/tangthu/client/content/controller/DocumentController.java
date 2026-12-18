@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.UUID;
+import vn.tangthu.client.content.model.RagIndexJob;
 import vn.tangthu.client.common.net.ApiError;
 import vn.tangthu.client.common.net.PageResult;
 import vn.tangthu.client.common.net.SocketClient;
@@ -19,6 +20,14 @@ public class DocumentController {
     public static final long MAX_BYTES = 20L * 1024 * 1024;
 
     private final SocketClient client;
+
+    public RagIndexJob indexPdf(UUID id) {
+        return client.call("rag.index", SocketClient.params("documentId", id), RagIndexJob.class);
+    }
+
+    public RagIndexJob indexStatus(UUID id) {
+        return client.call("rag.indexStatus", SocketClient.params("jobId", id), RagIndexJob.class);
+    }
 
     public DocumentController(SocketClient client) {
         this.client = client;

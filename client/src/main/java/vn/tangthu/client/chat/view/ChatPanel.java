@@ -19,6 +19,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -27,6 +28,7 @@ import vn.tangthu.client.chat.controller.ChatController;
 import vn.tangthu.client.chat.model.ConversationDetail;
 import vn.tangthu.client.chat.model.ConversationSummary;
 import vn.tangthu.client.chat.model.Message;
+import vn.tangthu.client.chat.model.RagReply;
 import vn.tangthu.client.common.view.Async;
 import vn.tangthu.client.common.view.FileOpener;
 import vn.tangthu.client.common.view.Refreshable;
@@ -72,6 +74,10 @@ public class ChatPanel extends JPanel implements Refreshable {
     private final JPanel questionButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 8));
     private final JScrollPane questionScroll = new JScrollPane(questionButtons,
             JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+    private final JTextField ragQuestion = Ui.placeholder(new JTextField(), "Gõ câu hỏi về quy chế học vụ…");
+    private final JButton ragSend = Ui.primaryButton("Hỏi AI");
+    private final JLabel ragNotice = Ui.mutedLabel("AI trích nguồn từ PDF đã lập chỉ mục; lượt hỏi AI không lưu lịch sử.");
+    private long viewVersion;
     private final SourcePanel source = new SourcePanel();
     private final StringBuilder html = new StringBuilder();
     private UUID conversationId;
@@ -198,6 +204,14 @@ public class ChatPanel extends JPanel implements Refreshable {
         questionScroll.setBorder(null);
         questionScroll.getVerticalScrollBar().setUnitIncrement(20);
         card.add(questionScroll, BorderLayout.CENTER);
+        JPanel composer = new JPanel(new BorderLayout(8, 4));
+        composer.setOpaque(false);
+        composer.add(ragQuestion, BorderLayout.CENTER);
+        composer.add(ragSend, BorderLayout.EAST);
+        composer.add(ragNotice, BorderLayout.SOUTH);
+        ragQuestion.addActionListener(e -> askRag());
+        ragSend.addActionListener(e -> askRag());
+        card.add(composer, BorderLayout.SOUTH);
         return card;
     }
 
@@ -279,7 +293,46 @@ public class ChatPanel extends JPanel implements Refreshable {
         });
     }
 
+    private void askRag() {
+        String question = ragQuestion.getText().strip();
+        if (!ragSend.isEnabled() || question.isBlank()) return;
+        if (question.length() > 1000) {
+            Ui.info(this, "Câu hỏi tối đa 1000 ký tự.");
+            return;
+        }
+        long version = viewVersion;
+        ragSend.setEnabled(false);
+        ragNotice.setText("Đang tra cứu tài liệu…");
+        Async.run(this, () -> chat.askRag(question), reply -> {
+            ragSend.setEnabled(true);
+            ragNotice.setText("AI trích nguồn từ PDF đã lập chỉ mục; lượt hỏi AI không lưu lịch sử.");
+            if (version != viewVersion) return;
+            if (ragQuestion.getText().strip().equals(question)) ragQuestion.setText("");
+            appendRag(question, reply);
+        }, err -> {
+            ragSend.setEnabled(true);
+            ragNotice.setText("Không tra cứu được. Bạn có thể thử lại.");
+            if (version == viewVersion) Async.showError(this, err);
+        });
+    }
+
+    private void appendRag(String question, RagReply reply) {
+        html.append("<table width='100%' cellpadding='8' bgcolor='#E8F2ED'><tr><td><b>")
+            .append(Ui.esc(question)).append("</b></td></tr></table>")
+            .append("<table width='100%' cellpadding='10' bgcolor='#F8FAFC'><tr><td>")
+            .append("<b>Trợ lý tra cứu</b><br>")
+            .append(Ui.esc(reply.answer()).replace("\n", "<br>"));
+        for (RagReply.Citation c : reply.citations()) {
+            html.append("<br><br><a href='doc:").append(c.documentId()).append(':').append(c.page()).append("'>")
+                .append(Ui.esc(c.title())).append(" — trang ").append(c.page()).append("</a><br>")
+                .append(Ui.esc(c.excerpt()));
+        }
+        html.append("</td></tr></table><br>");
+        render("");
+    }
+
     private void newConversation() {
+        viewVersion++;
         conversationId = null;
         heading.setText("Hội thoại mới");
         html.setLength(0);
@@ -290,7 +343,9 @@ public class ChatPanel extends JPanel implements Refreshable {
     }
 
     private void openConversation(UUID id) {
+        long version = ++viewVersion;
         Async.run(this, () -> chat.conversation(id), (ConversationDetail d) -> {
+            if (version != viewVersion) return;
             conversationId = d.id();
             heading.setText(d.title());
             html.setLength(0);
