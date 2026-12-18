@@ -61,3 +61,23 @@ bộ mẫu này, lựa chọn model và cấu hình phải được ghi cùng k�
 là chất lượng của model thật.
 
 Kiểm thử Java tập trung: mvn -f server/pom.xml -Dtest=RagGroundingTest test.
+
+## Giáo vụ: tìm chủ đề còn thiếu tài liệu
+
+- Chỉ khi **sinh viên** hỏi AI và nhận trạng thái chưa có kho dữ liệu hoặc không đủ căn cứ, app mới
+  ghi một lượt vào bộ đếm. Không ghi khi đã có câu trả lời và không tính lỗi kết nối Ollama.
+- Câu trùng sau chuẩn hóa được gom chính xác. Nếu có embedding, câu gần nghĩa được gom theo
+  pgvector trong cùng nhóm chủ đề học vụ. Tên nhóm chọn từ danh mục cố định để không lộ nội dung
+  người dùng. Khi chưa có chỉ mục, gom trùng chính xác trước. Ngưỡng gần nghĩa mặc định là 0.20
+  khoảng cách cosine; chưa hiệu chỉnh trên câu hỏi thật.
+- Tab **Câu hỏi chưa có nguồn** chỉ dành cho giáo vụ. Hai cột phân biệt **số sinh viên khác nhau**
+  và **tổng lượt hỏi**. Không hiển thị danh tính hay câu hỏi gốc. Cơ sở dữ liệu lưu dấu HMAC,
+  embedding nếu có và số đếm; các mục cũ hơn 90 ngày được dọn khi báo cáo được mở.
+- **Tổng hợp tuần** đổi sang tuần hiện tại từ thứ Bảy, cập nhật đến hết Chủ nhật theo giờ Việt
+  Nam. Trong các ngày đầu tuần sau vẫn xem báo cáo tuần vừa qua. Báo cáo nằm trong app, không gửi email.
+- **Báo sớm tốt nghiệp:** giáo vụ nhập hai ngày theo dạng YYYY-MM-DD và ngưỡng số sinh viên khác
+  nhau (mặc định 3; có thể đổi). Trong khoảng đó, mỗi nhóm về tốt nghiệp, đồ án hoặc chuẩn đầu ra
+  vượt ngưỡng xuất hiện một dòng, và tab hiện số nhóm ưu tiên sau lần kiểm tra kế tiếp
+  (tối đa khoảng một phút nếu app kết nối ổn định). Xóa hai ngày để tắt báo sớm.
+- App không tự xuất bản hay đề xuất quy định. Giáo vụ có thể bổ sung PDF trong **Tài liệu** rồi
+  chọn **Lập chỉ mục AI**. Tính năng hiện dùng chung phạm vi một khoa như Sổ Tay gốc.

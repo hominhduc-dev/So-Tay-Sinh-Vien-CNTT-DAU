@@ -52,14 +52,21 @@ class RagService {
         return passages.size();
     }
 
-    Reply ask(String question) {
+    Reply ask(String question) { return ask(question, ignored -> {}); }
+
+    Reply ask(String question, java.util.function.Consumer<float[]> onGap) {
         if (!index.hasCorpus(model.modelKey())) {
+            onGap.accept(null);
             return new Reply("NO_CORPUS", "Chưa có PDF được lập chỉ mục. Hãy liên hệ giáo vụ.", List.of());
         }
         var embedding = model.embed(List.of(question), 12).getFirst();
         var matches = index.nearest(model.modelKey(), embedding, maxDistance);
-        return matches.isEmpty() ? abstain() : grounded(model.answer(question, matches), matches);
+        var reply = matches.isEmpty() ? abstain() : grounded(model.answer(question, matches), matches);
+        if ("NO_EVIDENCE".equals(reply.status())) onGap.accept(embedding);
+        return reply;
     }
+
+    String modelKey() { return model.modelKey(); }
 
     static Reply grounded(JsonNode output, List<Match> matches) {
         if (output == null || !output.isObject()) return abstain();

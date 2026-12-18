@@ -1,6 +1,8 @@
 package vn.tangthu.rag;
 
 import jakarta.annotation.PreDestroy;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -22,14 +24,16 @@ import vn.tangthu.rag.RagTypes.IndexJob;
 class RagSocketController implements SocketController {
     private static final Logger LOG = LoggerFactory.getLogger(RagSocketController.class);
     private final RagService rag;
+    private final RagGapService gaps;
     private final boolean enabled;
     private record Entry(UUID actor, UUID document, IndexJob job) {}
     private final Map<UUID, Entry> jobs = new LinkedHashMap<>();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(4), work -> Thread.ofPlatform().daemon().name("rag-index").unstarted(work));
 
-    RagSocketController(RagService rag, @Value("${rag.enabled}") boolean enabled) {
+    RagSocketController(RagService rag, RagGapService gaps, @Value("${rag.enabled}") boolean enabled) {
         this.rag = rag;
+        this.gaps = gaps;
         this.enabled = enabled;
     }
 
@@ -40,7 +44,28 @@ class RagSocketController implements SocketController {
             String q = r.text("question");
             if (q == null || q.isBlank() || q.length() > 1000)
                 throw ApiException.validation("Câu hỏi phải có từ 1 đến 1000 ký tự.");
-            return rag.ask(q.strip());
+            String question = q.strip();
+            return rag.ask(question, embedding -> {
+                if (r.me().role() != Role.USER) return;
+                try {
+                    gaps.record(r.me().id(), question, rag.modelKey(), embedding);
+                } catch (RuntimeException error) {
+                    // Tracking must not prevent the user from receiving the fail-closed answer.
+                    LOG.warn("RAG gap tracking failed: {}", error.getClass().getSimpleName());
+                }
+            });
+        });
+        routes.secured("rag.gaps.report", Role.CONTENT_ADMIN, r -> {
+            ensureEditor(r);
+            return gaps.report();
+        });
+        routes.secured("rag.gaps.alertCount", Role.CONTENT_ADMIN, r -> {
+            ensureEditor(r);
+            return Map.of("count", gaps.earlyCount());
+        });
+        routes.secured("rag.gaps.configure", Role.CONTENT_ADMIN, r -> {
+            ensureEditor(r);
+            return gaps.configure(date(r.text("from")), date(r.text("until")), r.integer("alertStudents", 3));
         });
         routes.secured("rag.index", Role.CONTENT_ADMIN, r -> {
             ensureEditor(r);
@@ -52,6 +77,15 @@ class RagSocketController implements SocketController {
         });
     }
 
+    private static LocalDate date(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return LocalDate.parse(value.strip());
+        } catch (DateTimeParseException e) {
+            throw ApiException.validation("Ngày phải theo dạng YYYY-MM-DD.");
+        }
+    }
+
     private void ensureEnabled() {
         if (!enabled) throw new ApiException("RAG_DISABLED", "RAG chưa được bật trên máy chủ.");
     }
@@ -59,7 +93,7 @@ class RagSocketController implements SocketController {
     private void ensureEditor(SocketRequest request) {
         ensureEnabled();
         if (request.me().role() != Role.CONTENT_ADMIN)
-            throw ApiException.forbidden("Chỉ giáo vụ khoa được lập chỉ mục.");
+            throw ApiException.forbidden("Chỉ giáo vụ khoa được thao tác nội dung RAG.");
     }
 
     private synchronized IndexJob queue(UUID actor, UUID document) {
