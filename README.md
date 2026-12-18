@@ -66,7 +66,23 @@ java -jar client/target/tangthu-client.jar
 ## Verification and evaluation
 
 - **28 server-side and 8 client-side Java tests passed** in local verification. Integration smoke tests used real PostgreSQL/pgvector and deterministic responses for the model API; they covered page citations, abstention, staff-only access and distinct-student counts.
-- The [evaluation fixture](docs/eval/rag-demo.json) has **12 answerable questions and 5 insufficient-evidence questions**. Its runner checks source pages and refusals through the actual TCP entry point. Real-model scores are listed only after they are measured.
+- The [evaluation fixture](docs/eval/rag-demo.json) has **12 answerable questions and 5 insufficient-evidence questions**. The run below used the actual TCP entry point.
 - Scope: shared handbook for one department. The project does not yet implement per-document permissions, OCR, or an AI chat history. A valid excerpt helps verify an answer; it does not guarantee that every generated sentence is correct.
+
+
+### Real Ollama baseline (2026-12-18)
+
+One sequential run against the synthetic demo PDF (six indexed chunks), after untimed warm-up. Stack: Ollama **0.11.11**, `bge-m3:latest` (F16), `qwen2.5:3b` (Q4_K_M), PostgreSQL **16.16** with pgvector, and an AMD EPYC 7763 cloud CPU host (9 visible logical CPUs, 9.7 GiB visible RAM, no GPU). The server was built from a local RAG v2 checkout based on `fd66cd0` with the staff-gap changes, not a clean build of this README revision.
+
+| Check | Observed |
+| --- | ---: |
+| Cases attempted | 17 / 17 |
+| Answered with an excerpt from the expected document and page | 0 / 12 |
+| Correctly returned `NO_EVIDENCE` without citations | 5 / 5 |
+| Service errors | 12 / 17 |
+| Median end-to-end time, all attempts (includes failures) | 12.14 s |
+| Median end-to-end time, completed requests (five abstentions only) | 2.77 s |
+
+All 12 answerable requests hit a model timeout: one during generation (40 s limit) and eleven during query embedding (12 s limit). No answer was returned, so this run does **not** establish answer or citation accuracy. The next step is to rerun on the target hardware and measure embedding and generation separately before adjusting the time limits.
 
 The original application specification is in [the Vietnamese implementation guide](docs/DAC-TA-TRIEN-KHAI.md). It describes the original FAQ, not the RAG extension.
