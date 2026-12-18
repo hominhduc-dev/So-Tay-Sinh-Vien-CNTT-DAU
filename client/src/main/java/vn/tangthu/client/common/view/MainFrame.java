@@ -12,6 +12,10 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
+import vn.tangthu.client.content.controller.RagGapController;
+import vn.tangthu.client.content.view.RagGapsPanel;
 import vn.tangthu.client.account.controller.AuthController;
 import vn.tangthu.client.account.model.Role;
 import vn.tangthu.client.account.model.Session;
@@ -41,6 +45,8 @@ public class MainFrame extends JFrame {
     private final LoginPanel loginPanel;
     private JPanel mainPanel;
     private Session session;
+    private Timer ragAlertTimer;
+    private SwingWorker<Integer, Void> ragAlertCheck;
 
     public MainFrame(String host, int port) {
         super("Sổ Tay Sinh Viên CNTT");
@@ -55,6 +61,7 @@ public class MainFrame extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                stopRagAlerts();
                 if (session != null) session.client().close();
             }
         });
@@ -75,6 +82,12 @@ public class MainFrame extends JFrame {
         if (u.role().atLeast(Role.CONTENT_ADMIN)) {
             tabs.addTab("Soạn nội dung", new ContentPanel(topics, new QuestionController(c), documents,
                     u.role() == Role.SYSTEM_ADMIN));
+        }
+        if (u.role() == Role.CONTENT_ADMIN) {
+            var gaps = new RagGapController(c);
+            var panel = new RagGapsPanel(gaps);
+            tabs.addTab(RagGapsPanel.TITLE, panel);
+            startRagAlerts(s, tabs, panel, gaps);
         }
         if (u.role().atLeast(Role.SYSTEM_ADMIN)) {
             AdminController admin = new AdminController(c);
@@ -138,9 +151,41 @@ public class MainFrame extends JFrame {
         setTitle("Sổ Tay Sinh Viên CNTT — " + u.fullName());
     }
 
+    private void startRagAlerts(Session current, JTabbedPane tabs, RagGapsPanel panel, RagGapController gaps) {
+        stopRagAlerts();
+        ragAlertTimer = new Timer(60_000, e -> {
+            if (session != current || (ragAlertCheck != null && !ragAlertCheck.isDone())) return;
+            ragAlertCheck = new SwingWorker<>() {
+                @Override protected Integer doInBackground() { return gaps.alertCount(); }
+
+                @Override protected void done() {
+                    if (isCancelled() || session != current) return;
+                    try {
+                        int n = get();
+                        int i = tabs.indexOfComponent(panel);
+                        if (i >= 0) tabs.setTitleAt(i, RagGapsPanel.TITLE + (n > 0 ? " · " + n + " ưu tiên" : ""));
+                    } catch (java.util.concurrent.ExecutionException ignored) {
+                        // Old or RAG-disabled servers may not provide this preview. No repeated dialogs.
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
+            ragAlertCheck.execute();
+        });
+        ragAlertTimer.setInitialDelay(250);
+        ragAlertTimer.start();
+    }
+
+    private void stopRagAlerts() {
+        if (ragAlertTimer != null) { ragAlertTimer.stop(); ragAlertTimer = null; }
+        if (ragAlertCheck != null) { ragAlertCheck.cancel(false); ragAlertCheck = null; }
+    }
+
     /** UC02 — đăng xuất: đóng kết nối TCP, quay về màn đăng nhập. */
     public void logout() {
         if (session == null) return;
+        stopRagAlerts();
         session.client().close();
         session = null;
         if (mainPanel != null) root.remove(mainPanel);

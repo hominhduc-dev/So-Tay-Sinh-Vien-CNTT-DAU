@@ -2,6 +2,7 @@ package vn.tangthu.client.chat.controller;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.UUID;
+import vn.tangthu.client.chat.model.RagReply;
 import vn.tangthu.client.chat.model.ChatResponse;
 import vn.tangthu.client.chat.model.ConversationDetail;
 import vn.tangthu.client.chat.model.ConversationSummary;
@@ -20,6 +21,10 @@ public class ChatController {
     public ChatResponse ask(UUID questionId, UUID conversationId) {
         return client.call("chat.ask", SocketClient.params("questionId", questionId,
                 "conversationId", conversationId), ChatResponse.class);
+    }
+
+    public RagReply askRag(String question) {
+        return client.call("rag.ask", SocketClient.params("question", question), RagReply.class);
     }
 
     public PageResult<ConversationSummary> conversations(int page, int size) {

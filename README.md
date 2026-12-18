@@ -9,6 +9,10 @@ Sinh viên dùng một **chatbot dạng nút chọn**: chọn chủ đề → ch
 khoa soạn sẵn, kèm **tài liệu nguồn và số trang** để tự kiểm chứng. Hệ thống không dùng AI và không nhận
 câu hỏi gõ tự do — câu trả lời luôn đúng nội dung giáo vụ đã duyệt.
 
+> **Nhánh Sổ Tay v2:** FAQ dạng nút vẫn được giữ nguyên. Ô Hỏi AI đọc tài liệu PDF đã lập chỉ mục,
+> trả lời kèm đoạn trích và số trang. Xem [hướng dẫn demo và đánh giá RAG](docs/RAG-V2.md).
+> Đoạn giới thiệu trên mô tả luồng FAQ gốc, không phải luồng Hỏi AI mới.
+
 ![Khung chat](docs/images/chat.png)
 
 ## Chức năng

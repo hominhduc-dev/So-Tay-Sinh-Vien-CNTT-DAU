@@ -8,17 +8,19 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JEditorPane;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -27,6 +29,7 @@ import vn.tangthu.client.chat.controller.ChatController;
 import vn.tangthu.client.chat.model.ConversationDetail;
 import vn.tangthu.client.chat.model.ConversationSummary;
 import vn.tangthu.client.chat.model.Message;
+import vn.tangthu.client.chat.model.RagReply;
 import vn.tangthu.client.common.view.Async;
 import vn.tangthu.client.common.view.FileOpener;
 import vn.tangthu.client.common.view.Refreshable;
@@ -48,6 +51,9 @@ import vn.tangthu.client.content.model.Topic;
  */
 public class ChatPanel extends JPanel implements Refreshable {
     private static final int HISTORY_PAGE_SIZE = 3;
+    private static final int ALL_SUGGESTION_LIMIT = 4;
+    private static final TopicChoice ALL_TOPICS = new TopicChoice(null, "Tất cả chủ đề");
+    private static final String RAG_FOOTNOTE = "Enter để gửi · Lượt hỏi AI không lưu vào lịch sử.";
     private static final String STYLE_QUESTION_CHIP =
             "arc: 16; background: #FFFFFF; foreground: #0F172A; hoverBackground: #EBF2F8; "
                     + "pressedBackground: #DCE8F4; borderColor: #C8D6E5; borderWidth: 1; margin: 5,12,5,12";
@@ -67,11 +73,16 @@ public class ChatPanel extends JPanel implements Refreshable {
     };
     private final JEditorPane transcript = new JEditorPane("text/html", "");
     private final JLabel heading = Ui.sectionTitle("Hội thoại mới");
-    private final JComboBox<Topic> topicBox = new JComboBox<>();
-    private final JLabel questionCountLabel = Ui.mutedLabel("");
-    private final JPanel questionButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 8));
+    private final DefaultListModel<TopicChoice> topicModel = new DefaultListModel<>();
+    private final JList<TopicChoice> topicList = new JList<>(topicModel);
+    private final JPanel questionButtons = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 5));
     private final JScrollPane questionScroll = new JScrollPane(questionButtons,
             JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+    private final JTextField ragQuestion = Ui.placeholder(new JTextField(), "Gõ câu hỏi về quy chế học vụ…");
+    private final JButton ragSend = Ui.primaryButton("Hỏi AI");
+    private final JLabel ragNotice = Ui.mutedLabel(RAG_FOOTNOTE);
+    private long suggestionVersion;
+    private long viewVersion;
     private final SourcePanel source = new SourcePanel();
     private final StringBuilder html = new StringBuilder();
     private UUID conversationId;
@@ -105,17 +116,20 @@ public class ChatPanel extends JPanel implements Refreshable {
     // ---------- trái: lịch sử ----------
     private JPanel buildHistory() {
         JPanel card = Ui.card(new BorderLayout(0, 10), 12);
-        card.setPreferredSize(new Dimension(248, 0));
+        card.setPreferredSize(new Dimension(254, 0));
 
         JPanel top = new JPanel(new BorderLayout(0, 8));
         top.setOpaque(false);
-        top.add(Ui.sectionTitle("Lịch sử hỏi đáp"), BorderLayout.NORTH);
         JButton fresh = Ui.primaryButton("+ Hội thoại mới");
         fresh.addActionListener(e -> {
             historyList.clearSelection();
             newConversation();
         });
-        top.add(fresh, BorderLayout.SOUTH);
+        top.add(fresh, BorderLayout.NORTH);
+        top.add(buildTopicList(), BorderLayout.CENTER);
+        JLabel historyTitle = Ui.sectionTitle("Lịch sử hỏi đáp");
+        historyTitle.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        top.add(historyTitle, BorderLayout.SOUTH);
         card.add(top, BorderLayout.NORTH);
 
         historyList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -140,6 +154,45 @@ public class ChatPanel extends JPanel implements Refreshable {
         card.add(footer, BorderLayout.SOUTH);
         return card;
     }
+
+    private JPanel buildTopicList() {
+        JPanel section = new JPanel(new BorderLayout(0, 6));
+        section.setOpaque(false);
+        section.setBorder(BorderFactory.createEmptyBorder(9, 0, 6, 0));
+        section.add(Ui.sectionTitle("Chủ đề"), BorderLayout.NORTH);
+        topicModel.addElement(ALL_TOPICS);
+        topicList.setSelectedIndex(0);
+        topicList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        topicList.setBackground(Ui.SURFACE);
+        topicList.setFixedCellHeight(34);
+        topicList.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        topicList.getAccessibleContext().setAccessibleName("Lọc câu hỏi gợi ý theo chủ đề");
+        topicList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
+                var item = (TopicChoice) value;
+                JLabel label = (JLabel) super.getListCellRendererComponent(list, item.label(), index, selected, focused);
+                label.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 8));
+                label.setToolTipText(item.label());
+                label.setBackground(selected ? Ui.PRIMARY_SOFT : Ui.SURFACE);
+                label.setForeground(selected ? Ui.PRIMARY : Ui.TEXT_PRIMARY);
+                return label;
+            }
+        });
+        topicList.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && !loadingTopics && topicList.getSelectedValue() != null) reloadQuestions();
+        });
+        JScrollPane scroll = new JScrollPane(topicList, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(null);
+        scroll.setPreferredSize(new Dimension(0, 238));
+        scroll.getVerticalScrollBar().setUnitIncrement(34);
+        section.add(scroll, BorderLayout.CENTER);
+        return section;
+    }
+
+    private record TopicChoice(UUID id, String label) {}
 
     // ---------- giữa: hội thoại ----------
     private JPanel buildTranscript() {
@@ -171,7 +224,7 @@ public class ChatPanel extends JPanel implements Refreshable {
         return card;
     }
 
-    // ---------- bên trong khung chat: chủ đề ở trên, các nút câu hỏi bọc dòng ở dưới ----------
+    // Chỉ câu gợi ý và ô nhập xuất hiện trong khung chat. Danh sách chủ đề ở sidebar.
     private JPanel buildQuestions() {
         JPanel card = new JPanel(new BorderLayout(0, 8));
         card.setOpaque(false);
@@ -179,74 +232,102 @@ public class ChatPanel extends JPanel implements Refreshable {
                 BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xEEF2F6)),
                 BorderFactory.createEmptyBorder(10, 0, 0, 0)));
 
-        JPanel topicRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        topicRow.setOpaque(false);
-        JLabel lbl = new JLabel("Chủ đề");
-        lbl.setFont(lbl.getFont().deriveFont(Font.BOLD));
-        lbl.setForeground(Ui.TEXT_PRIMARY);
-        topicRow.add(lbl);
-        topicBox.setPreferredSize(new Dimension(300, 32));
-        topicRow.add(topicBox);
-        topicRow.add(questionCountLabel);
-        card.add(topicRow, BorderLayout.NORTH);
-        topicBox.addActionListener(e -> {
-            if (!loadingTopics) reloadQuestions();
-        });
-
+        JPanel suggestions = new JPanel(new BorderLayout(0, 2));
+        suggestions.setOpaque(false);
+        JLabel label = Ui.mutedLabel("Câu hỏi gợi ý");
+        label.setFont(label.getFont().deriveFont(Font.BOLD));
+        suggestions.add(label, BorderLayout.NORTH);
         questionButtons.setBackground(Ui.SURFACE);
-        questionScroll.setPreferredSize(new Dimension(0, 118));
+        questionScroll.setPreferredSize(new Dimension(0, 38));
         questionScroll.setBorder(null);
-        questionScroll.getVerticalScrollBar().setUnitIncrement(20);
-        card.add(questionScroll, BorderLayout.CENTER);
+        questionScroll.getVerticalScrollBar().setUnitIncrement(35);
+        suggestions.add(questionScroll, BorderLayout.CENTER);
+        card.add(suggestions, BorderLayout.NORTH);
+
+        JPanel composer = new JPanel(new BorderLayout(8, 5));
+        composer.setOpaque(false);
+        ragQuestion.setPreferredSize(new Dimension(0, 44));
+        ragQuestion.getAccessibleContext().setAccessibleName("Nhập câu hỏi học vụ");
+        ragSend.setPreferredSize(new Dimension(106, 44));
+        composer.add(ragQuestion, BorderLayout.CENTER);
+        composer.add(ragSend, BorderLayout.EAST);
+        composer.add(ragNotice, BorderLayout.SOUTH);
+        ragQuestion.addActionListener(e -> askRag());
+        ragSend.addActionListener(e -> askRag());
+        card.add(composer, BorderLayout.SOUTH);
         return card;
     }
 
     private void reloadTopics() {
-        Topic current = (Topic) topicBox.getSelectedItem();
-        UUID selectedTopicId = current == null ? null : current.id();
         Async.run(this, topics::list, list -> {
+            TopicChoice current = topicList.getSelectedValue();
+            UUID selectedTopicId = current == null ? null : current.id();
             loadingTopics = true;
-            topicBox.removeAllItems();
-            int match = -1;
-            for (int i = 0; i < list.size(); i++) {
-                Topic t = list.get(i);
-                topicBox.addItem(t);
-                if (t.id().equals(selectedTopicId)) match = i;
+            topicModel.clear();
+            topicModel.addElement(ALL_TOPICS);
+            int match = 0;
+            for (Topic topic : list) {
+                topicModel.addElement(new TopicChoice(topic.id(), topic.name()));
+                if (topic.id().equals(selectedTopicId)) match = topicModel.size() - 1;
             }
-            if (!list.isEmpty()) {
-                topicBox.setSelectedIndex(match >= 0 ? match : 0);
-            }
+            topicList.setSelectedIndex(match);
             loadingTopics = false;
-            if (list.isEmpty()) {
-                showButtons(List.of());
-            } else {
-                reloadQuestions();
-            }
+            reloadQuestions();
         });
     }
 
     private void reloadQuestions() {
-        Topic t = (Topic) topicBox.getSelectedItem();
-        if (t == null) {
-            showButtons(List.of());
-            return;
-        }
-        Async.run(this, () -> topics.questions(t.id()), this::showButtons);
+        TopicChoice selected = topicList.getSelectedValue();
+        if (selected == null) return;
+        long version = ++suggestionVersion;
+        var choices = new ArrayList<TopicChoice>();
+        for (int i = 1; i < topicModel.size(); i++) choices.add(topicModel.get(i));
+        replaceSuggestionsWithLabel("Đang tải gợi ý…");
+        Async.run(this, () -> {
+            if (selected.id() != null) return topics.questions(selected.id());
+            // Tất cả chủ đề là bản xem nhanh đa dạng; một gợi ý mỗi chủ đề.
+            var suggestions = new ArrayList<QuestionButton>();
+            for (TopicChoice topic : choices) {
+                var questions = topics.questions(topic.id());
+                if (!questions.isEmpty()) suggestions.add(questions.getFirst());
+                if (suggestions.size() >= ALL_SUGGESTION_LIMIT) break;
+            }
+            return suggestions;
+        }, list -> {
+            if (version == suggestionVersion) showButtons(list);
+        }, error -> {
+            if (version == suggestionVersion) {
+                replaceSuggestionsWithLabel("Không tải được câu gợi ý.");
+                if (error.isAuthFailure()) Async.showError(this, error);
+            }
+        });
+    }
+
+    private void replaceSuggestionsWithLabel(String text) {
+        questionButtons.removeAll();
+        questionButtons.add(Ui.mutedLabel(text));
+        questionButtons.revalidate();
+        questionButtons.repaint();
     }
 
     private void showButtons(List<QuestionButton> list) {
         questionButtons.removeAll();
-        questionCountLabel.setText(list.isEmpty() ? "" : "(" + list.size() + " câu hỏi)");
         if (list.isEmpty()) {
-            questionButtons.add(Ui.mutedLabel("Chủ đề này chưa có câu hỏi."));
+            questionButtons.add(Ui.mutedLabel("Chưa có câu hỏi gợi ý."));
         }
         for (QuestionButton q : list) {
-            JButton b = new JButton(q.content());
+            String full = q.content();
+            int length = full.codePointCount(0, full.length());
+            String chip = length <= 60 ? full : full.substring(0, full.offsetByCodePoints(0, 59)).stripTrailing() + "…";
+            JButton b = new JButton(chip);
+            b.setToolTipText(full);
+            b.getAccessibleContext().setAccessibleName(full);
             b.putClientProperty(FlatClientProperties.STYLE, STYLE_QUESTION_CHIP);
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             b.addActionListener(e -> ask(q));
             questionButtons.add(b);
         }
+        questionScroll.setPreferredSize(new Dimension(0, list.size() > 2 ? 70 : 38));
         questionButtons.revalidate();
         questionButtons.repaint();
         SwingUtilities.invokeLater(() -> questionScroll.getVerticalScrollBar().setValue(0));
@@ -279,18 +360,59 @@ public class ChatPanel extends JPanel implements Refreshable {
         });
     }
 
+    private void askRag() {
+        String question = ragQuestion.getText().strip();
+        if (!ragSend.isEnabled() || question.isBlank()) return;
+        if (question.length() > 1000) {
+            Ui.info(this, "Câu hỏi tối đa 1000 ký tự.");
+            return;
+        }
+        long version = viewVersion;
+        ragSend.setEnabled(false);
+        ragNotice.setText("Đang tra cứu tài liệu…");
+        Async.run(this, () -> chat.askRag(question), reply -> {
+            ragSend.setEnabled(true);
+            ragNotice.setText(RAG_FOOTNOTE);
+            if (version != viewVersion) return;
+            if (ragQuestion.getText().strip().equals(question)) ragQuestion.setText("");
+            appendRag(question, reply);
+        }, err -> {
+            ragSend.setEnabled(true);
+            ragNotice.setText("Không tra cứu được. Bạn có thể thử lại.");
+            if (version == viewVersion) Async.showError(this, err);
+        });
+    }
+
+    private void appendRag(String question, RagReply reply) {
+        html.append("<table width='100%' cellpadding='8' bgcolor='#E8F2ED'><tr><td><b>")
+            .append(Ui.esc(question)).append("</b></td></tr></table>")
+            .append("<table width='100%' cellpadding='10' bgcolor='#F8FAFC'><tr><td>")
+            .append("<b>Trợ lý tra cứu</b><br>")
+            .append(Ui.esc(reply.answer()).replace("\n", "<br>"));
+        for (RagReply.Citation c : reply.citations()) {
+            html.append("<br><br><a href='doc:").append(c.documentId()).append(':').append(c.page()).append("'>")
+                .append(Ui.esc(c.title())).append(" — trang ").append(c.page()).append("</a><br>")
+                .append(Ui.esc(c.excerpt()));
+        }
+        html.append("</td></tr></table><br>");
+        render("");
+    }
+
     private void newConversation() {
+        viewVersion++;
         conversationId = null;
         heading.setText("Hội thoại mới");
         html.setLength(0);
         render("<div style='background:#F8FAFC;border:1px solid #E2E8F0;padding:12px 14px;color:#475569'>"
-                + "Chọn một <b>chủ đề</b> rồi bấm <b>câu hỏi</b> ở khung bên dưới. "
-                + "Mỗi câu trả lời do giáo vụ khoa soạn sẵn, kèm <b>tài liệu nguồn và số trang</b> để bạn tự kiểm chứng."
+                + "Gõ câu hỏi để <b>Hỏi AI</b>, hoặc mở <b>câu hỏi gợi ý</b> để xem câu trả lời do giáo vụ soạn. "
+                + "Chọn <b>chủ đề ở cột trái</b> để đổi gợi ý; bấm nguồn trong câu trả lời để xem PDF."
                 + "</div>");
     }
 
     private void openConversation(UUID id) {
+        long version = ++viewVersion;
         Async.run(this, () -> chat.conversation(id), (ConversationDetail d) -> {
+            if (version != viewVersion) return;
             conversationId = d.id();
             heading.setText(d.title());
             html.setLength(0);

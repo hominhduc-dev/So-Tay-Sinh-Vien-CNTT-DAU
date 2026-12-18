@@ -3,7 +3,7 @@
 # Cấu hình bằng tệp .env cùng thư mục (chép từ .env.example).
 services:
   db:
-    image: postgres:16
+    image: pgvector/pgvector:1.0.0-pg16-bookworm
     environment:
       POSTGRES_DB: tangthu
       POSTGRES_USER: tangthu
@@ -33,6 +33,8 @@ services:
       - logs:/data/logs               # system-errors.log, đọc bằng scripts/server-check-error
     ports:
       - "${SOCKET_PORT:-9090}:9090"   # cổng TCP socket, mở cho các máy trong LAN
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

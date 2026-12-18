@@ -18,6 +18,8 @@ import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
+import javax.swing.Timer;
+import vn.tangthu.client.content.model.RagIndexJob;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -42,6 +44,9 @@ public class DocumentsPanel extends JPanel implements Refreshable {
     private final JButton remove = Ui.dangerButton("Gỡ");
     private final JButton prev = Ui.subtleButton("‹ Trước");
     private final JButton next = Ui.subtleButton("Sau ›");
+    private final JButton indexPdf = Ui.subtleButton("Lập chỉ mục AI");
+    private final JLabel indexStatus = Ui.mutedLabel("");
+    private boolean indexing;
     private final boolean canEdit;
     private int page;
     private int totalPages = 1;
@@ -74,6 +79,8 @@ public class DocumentsPanel extends JPanel implements Refreshable {
             upload.addActionListener(e -> upload());
             rename.addActionListener(e -> rename());
             remove.addActionListener(e -> remove());
+            indexPdf.addActionListener(e -> indexSelected());
+            right.add(indexPdf);
             right.add(upload);
             right.add(rename);
             right.add(remove);
@@ -115,6 +122,7 @@ public class DocumentsPanel extends JPanel implements Refreshable {
         paging.setOpaque(false);
         prev.addActionListener(e -> { if (page > 0) load(page - 1); });
         next.addActionListener(e -> { if (page + 1 < totalPages) load(page + 1); });
+        paging.add(indexStatus);
         paging.add(prev);
         paging.add(pageLabel);
         paging.add(next);
@@ -144,6 +152,9 @@ public class DocumentsPanel extends JPanel implements Refreshable {
         boolean hasRow = table.getSelectedRow() >= 0;
         open.setEnabled(hasRow);
         if (canEdit) {
+            int row = table.getSelectedRow();
+            indexPdf.setEnabled(!indexing && row >= 0
+                    && "application/pdf".equals(model.rows.get(table.convertRowIndexToModel(row)).mimeType()));
             rename.setEnabled(hasRow);
             remove.setEnabled(hasRow);
         }
@@ -158,6 +169,36 @@ public class DocumentsPanel extends JPanel implements Refreshable {
             return null;
         }
         return model.rows.get(table.convertRowIndexToModel(row));
+    }
+
+    private void indexSelected() {
+        Document d = selected();
+        if (d == null || indexing) return;
+        if (!Ui.confirm(this, "Cho phép trợ lý AI tra cứu PDF này? Chỉ chọn tài liệu dùng chung cho sinh viên.")) return;
+        indexing = true;
+        indexStatus.setText("Đang gửi…");
+        updateButtons();
+        Async.run(this, () -> documents.indexPdf(d.id()), this::pollIndex, this::indexError);
+    }
+
+    private void pollIndex(RagIndexJob job) {
+        indexStatus.setText(job.message());
+        if ("QUEUED".equals(job.status()) || "RUNNING".equals(job.status())) {
+            Timer next = new Timer(1500, e ->
+                    Async.run(this, () -> documents.indexStatus(job.id()), this::pollIndex, this::indexError));
+            next.setRepeats(false);
+            next.start();
+        } else {
+            indexing = false;
+            updateButtons();
+        }
+    }
+
+    private void indexError(vn.tangthu.client.common.net.ApiError error) {
+        indexing = false;
+        indexStatus.setText("Không lập được chỉ mục.");
+        updateButtons();
+        Async.showError(this, error);
     }
 
     private void openSelected() {
